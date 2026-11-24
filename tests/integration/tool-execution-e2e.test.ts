@@ -65,7 +65,6 @@ describe("Tool Execution E2E with gemini-3.8-flash (Integration)", { skip: !HAS_
       const cfg = buildCascadeConfig({
         modelId,
         modelName,
-        systemPrompt: "You are a coding assistant. When asked to list files, use the bash tool with 'ls'.",
         mcpServerName: mcpServer.serverName,
       });
 

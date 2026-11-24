@@ -50,7 +50,6 @@ describe("Rewind Full Flow Integration", () => {
       sessionId: "session-flow",
       branch: turn1Branch,
       modelId: 1319,
-      systemPrompt: "prompt",
     });
 
     // LS generates step 0 (USER_INPUT) and step 1 (PLANNER_RESPONSE)
@@ -71,7 +70,6 @@ describe("Rewind Full Flow Integration", () => {
       sessionId: "session-flow",
       branch: turn2Branch,
       modelId: 1319,
-      systemPrompt: "prompt",
     });
 
     // LS appends step 2 (USER_INPUT) and step 3 (PLANNER_RESPONSE)
@@ -94,7 +92,6 @@ describe("Rewind Full Flow Integration", () => {
       sessionId: "session-flow",
       branch: rewoundBranch,
       modelId: 1319,
-      systemPrompt: "prompt",
     });
 
     // Verify revert was called
@@ -140,7 +137,6 @@ describe("Rewind Full Flow Integration", () => {
       sessionId: "session-multi",
       branch: [u1],
       modelId: 1319,
-      systemPrompt: "prompt",
     });
 
     // 1. Model parks first tool call (A1): step 0 (userInput), step 1 (plannerResponse), step 2 (generic)
@@ -214,7 +210,6 @@ describe("Rewind Full Flow Integration", () => {
       sessionId: "session-multi",
       branch: rewoundBranch,
       modelId: 1319,
-      systemPrompt: "prompt",
     });
 
     assert.strictEqual(revertCalls.length, 1, "revertToCascadeStep must be called");

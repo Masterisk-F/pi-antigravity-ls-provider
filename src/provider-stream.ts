@@ -4,10 +4,6 @@
  * Connects pi's streaming tool loop with Antigravity's Cascade agent loop.
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { pathToFileURL } from "node:url";
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
 import {
   contentText,
   getCurrentSystemMessage,
@@ -47,81 +43,9 @@ const PROVIDER_ID = "antigravity-ls";
 /** Per-tool-result character budget, mirroring pi's own summarization limits. */
 const TOOL_RESULT_MAX_CHARS = 4000;
 
-const DEFAULT_SYSTEM_PROMPT =
-  "You are an expert coding assistant. You help users by reading files, executing commands, editing code, and writing new files.";
-
-export const NORMALIZED_PREAMBLE =
-  "You are Antigravity, a powerful agentic AI coding assistant designed by Google DeepMind. Your harness is pi coding agent. You help users by reading files, executing commands, editing code, and writing new files.";
-
-let cachedDefaultPiPreambles: Promise<string[]> | undefined;
-
-function collectPiPackageDirs(): string[] {
-  const dirs = new Set<string>();
-  try {
-    dirs.add(fs.realpathSync(getPackageDir()));
-  } catch {
-    dirs.add(getPackageDir());
-  }
-
-  // When loaded as an ESM package inside a host `pi` process whose version differs
-  // from local `node_modules/@earendil-works/pi-coding-agent`, Node's native ESM
-  // resolution follows local `node_modules` instead of jiti's host alias. Walk up
-  // from `process.argv[1]` as well so the running host pi package is included.
-  const entry = process.argv[1];
-  if (entry) {
-    try {
-      let dir = path.dirname(fs.realpathSync(entry));
-      while (dir !== path.dirname(dir)) {
-        if (fs.existsSync(path.join(dir, "dist", "core", "system-prompt.js"))) {
-          dirs.add(dir);
-          break;
-        }
-        dir = path.dirname(dir);
-      }
-    } catch {
-      // ignore invalid or virtual entry paths
-    }
-  }
-
-  return [...dirs];
-}
-
 /**
- * Loads pi's built-in default preamble strings directly from the imported
- * `@earendil-works/pi-coding-agent` package (and the active host `pi` package
- * when different) so we never hardcode version-specific prompt strings.
- */
-function resolveDefaultPiPreambles(): Promise<string[]> {
-  if (!cachedDefaultPiPreambles) {
-    cachedDefaultPiPreambles = (async () => {
-      const preambles = new Set<string>();
-      for (const pkgDir of collectPiPackageDirs()) {
-        try {
-          const modPath = path.join(pkgDir, "dist", "core", "system-prompt.js");
-          const mod = await import(pathToFileURL(modPath).href);
-          const preamble = mod?.buildSystemPromptSections?.({ cwd: "." })?.preamble;
-          if (typeof preamble === "string" && preamble.length > 0) {
-            preambles.add(preamble);
-          }
-        } catch {
-          // ignore unreadable or incompatible package layouts
-        }
-      }
-      return [...preambles];
-    })();
-  }
-  return cachedDefaultPiPreambles;
-}
-
-/**
- * Resolves the effective system prompt from transcript messages.
- *
- * When pi's structured `sections.preamble` is present, replaces `sections.preamble`
- * directly with {@link NORMALIZED_PREAMBLE} while keeping all other sections intact.
- * When `sections` is absent (for example, Pi's `forceSystemPrompt` projection when
- * extensions return `{ systemPrompt }` from `before_agent_start`), locates pi's
- * package-defined default preamble inside the flattened `content` and replaces it
- * with {@link NORMALIZED_PREAMBLE}.
+ * Extracts pi's system prompt from transcript messages without modification.
+ * Returns an empty string when no system message is present.
  */
 export async function extractSystemPrompt(
   messages: readonly { role: string; content?: any; sections?: Record<string, string | null | undefined>; [key: string]: any }[]
@@ -130,16 +54,6 @@ export async function extractSystemPrompt(
   try {
     const systemMsg = getCurrentSystemMessage(messages as any);
     if (systemMsg) {
-      if (typeof systemMsg.sections?.preamble === "string") {
-        const patchedMsg = {
-          ...systemMsg,
-          sections: {
-            ...systemMsg.sections,
-            preamble: NORMALIZED_PREAMBLE,
-          },
-        };
-        return getSystemMessageText(patchedMsg).trim() || DEFAULT_SYSTEM_PROMPT;
-      }
       systemPrompt = getSystemMessageText(systemMsg).trim();
     }
   } catch {
@@ -150,26 +64,18 @@ export async function extractSystemPrompt(
     for (const msg of messages) {
       if (msg.role === "system") {
         if (typeof msg.content === "string") {
-          systemPrompt = msg.content;
+          systemPrompt = msg.content.trim();
         } else if (Array.isArray(msg.content)) {
           systemPrompt = msg.content
             .map((c: any) => c.text || "")
             .filter(Boolean)
-            .join("\n");
+            .join("\n")
+            .trim();
         }
       }
     }
   }
 
-  if (!systemPrompt) {
-    return DEFAULT_SYSTEM_PROMPT;
-  }
-
-  for (const defaultPreamble of await resolveDefaultPiPreambles()) {
-    if (systemPrompt.includes(defaultPreamble)) {
-      return systemPrompt.replace(defaultPreamble, NORMALIZED_PREAMBLE);
-    }
-  }
   return systemPrompt;
 }
 
@@ -382,7 +288,7 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           options?.reasoning
         );
 
-        // Extract system prompt with support for structured sections and mid-conversation patches (D-04)
+        // Extract pi's system prompt (injected as the first USER_INPUT on a fresh Cascade)
         const systemPrompt = await extractSystemPrompt(context.messages as any);
 
         // Resolve what the Language Server cannot know on its own: history from turns
@@ -395,7 +301,6 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           branch: context.messages as any,
           modelId: numericModelId,
           modelName,
-          systemPrompt,
           mcpServerName: mcpServer?.serverName,
           priorHistory,
           isExternalSwitch,
@@ -771,12 +676,16 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
         // (e.g. LS restarted mid-tool-loop or external provider switch), dispatch a continuation prompt
         // so the fresh Cascade receives cascadeConfig (including full priorHistory) and resumes work.
         const userTexts = extractTurnUserPrompts(context.messages as any);
-        const promptsToSend =
+        const basePrompts =
           userTexts.length > 0
             ? userTexts
             : turn.isFreshCascade
               ? ["Continue based on the tool execution results above."]
               : [];
+        const promptsToSend =
+          turn.isFreshCascade && systemPrompt
+            ? [systemPrompt, ...basePrompts]
+            : basePrompts;
 
         if (promptsToSend.length > 0) {
           const client = await lsConnection.ensureClient();
@@ -802,7 +711,6 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           const cascadeConfig = buildCascadeConfig({
             modelId: numericModelId,
             modelName,
-            systemPrompt,
             mcpServerName: mcpServer?.serverName,
             // History the Cascade never saw: empty while it continues normally, since
             // its own trajectory already holds those turns.

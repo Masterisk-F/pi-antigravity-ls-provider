@@ -4,13 +4,24 @@
  * Uses Antigravity's declarativeMixinConfig to:
  * - Completely exclude all Antigravity built-in tools (read_file, write_file, edit_file, run_command) from the tool schema
  * - Expose ONLY pi-tools (active pi tools) as native tool schemas
- * - Pass pi's own system prompt through unchanged (no extra directives)
+ * - Keep only selected Antigravity default prompt sections via `builtinName`
+ *   (excluding terminal_sandbox, slash_commands, subagents, featured_plugins,
+ *    mcp_servers, user_rules, skills, user_information)
  */
+
+// LS default prompt sections to retain via builtinName (in registry order).
+const BUILTIN_PROMPT_SECTIONS = [
+  "identity",
+  "artifacts",
+  "conversation_transcript",
+  "guidelines",
+  "communication_style",
+  "messaging",
+] as const;
 
 export interface CascadeConfigOptions {
   modelId: number;
   modelName?: string;
-  systemPrompt: string;
   mcpServerName?: string;
   /**
    * Transcript of turns that happened before the current Cascade existed
@@ -21,31 +32,20 @@ export interface CascadeConfigOptions {
   conversationHistory?: string;
 }
 
-const FALLBACK_SYSTEM_PROMPT =
-  "You are an expert AI software engineer operating as a coding agent.";
-
 export function buildCascadeConfig(options: CascadeConfigOptions) {
-  const { modelId, modelName, systemPrompt, mcpServerName, conversationHistory } = options;
+  const { modelId, modelName, mcpServerName, conversationHistory } = options;
   const targetProviderName = mcpServerName || "pi-tools";
 
-  const promptContent = systemPrompt || FALLBACK_SYSTEM_PROMPT;
-
   const promptSections: Array<{
+    item:
+      | { case: "builtinName"; value: string }
+      | { case: "custom"; value: { title: string; content: string } };
+  }> = BUILTIN_PROMPT_SECTIONS.map((name) => ({
     item: {
-      case: "custom";
-      value: { title: string; content: string };
-    };
-  }> = [
-    {
-      item: {
-        case: "custom" as const,
-        value: {
-          title: "pi_system",
-          content: promptContent,
-        },
-      },
+      case: "builtinName" as const,
+      value: name,
     },
-  ];
+  }));
 
   // Only inject when there actually is history the Language Server never saw;
   // an empty section would just burn context for nothing.
@@ -79,6 +79,10 @@ export function buildCascadeConfig(options: CascadeConfigOptions) {
             },
           ],
           promptSections,
+          resolutionPolicy: {
+            unknownComponentPolicy: 1, // RESOLUTION_POLICY_IGNORE
+            emptyComponentPolicy: 1, // RESOLUTION_POLICY_IGNORE
+          },
         },
       },
       modelName: modelName || "",

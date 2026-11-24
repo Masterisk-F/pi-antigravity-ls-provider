@@ -298,7 +298,6 @@ describe("CascadeManager prior-history handling (Integration)", () => {
       sessionId: "sess-sys",
       branch: [u1],
       modelId: 1319,
-      systemPrompt: "prompt",
     });
     (turn1.cascade as unknown as FakeCascade).stepCount = 2;
     await manager.recordTurnEnd("sess-sys", "user:1000:1", turn1.cascade as any, {
@@ -317,7 +316,6 @@ describe("CascadeManager prior-history handling (Integration)", () => {
       sessionId: "sess-sys",
       branch: [u1, a1, sysPatch, u2],
       modelId: 1319,
-      systemPrompt: "prompt updated",
     });
 
     // Continuation must be normal (same cascade, not rewound or reset)

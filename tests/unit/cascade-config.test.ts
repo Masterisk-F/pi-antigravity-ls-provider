@@ -2,11 +2,30 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildCascadeConfig } from "../../src/cascade-config.js";
 
+const EXPECTED_BUILTIN_SECTIONS = [
+  "identity",
+  "artifacts",
+  "conversation_transcript",
+  "guidelines",
+  "communication_style",
+  "messaging",
+];
+
+const EXCLUDED_SECTIONS = [
+  "terminal_sandbox",
+  "slash_commands",
+  "subagents",
+  "featured_plugins",
+  "mcp_servers",
+  "user_rules",
+  "skills",
+  "user_information",
+];
+
 describe("CascadeConfig Builder (Declarative Mixin)", () => {
-  test("configures declarativeMixinConfig with only pi-tools in tool schema", () => {
+  test("configures declarativeMixinConfig with builtinName sections and IGNORE resolutionPolicy", () => {
     const config = buildCascadeConfig({
       modelId: 1419,
-      systemPrompt: "Custom Pi Instructions",
     });
 
     const planner = config.plannerConfig;
@@ -23,44 +42,27 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
     assert.equal(tools[0].source.value, "pi-tools");
     assert.equal(tools[0].match.value, ".*");
 
-    // Prompt section contains only pi_system, with pi's prompt passed through unchanged
+    // Prompt sections retain only the 6 builtinName sections (no pi_system, no excluded sections)
     const sections = mixin.value.promptSections;
-    assert.equal(sections.length, 1);
-    assert.equal(sections[0].item.value.title, "pi_system");
-    assert.equal(sections[0].item.value.content, "Custom Pi Instructions");
-  });
+    assert.deepEqual(
+      sections.map((s) => s.item),
+      EXPECTED_BUILTIN_SECTIONS.map((name) => ({ case: "builtinName", value: name }))
+    );
 
-  test("does not prepend any extra tool directive to pi's system prompt", () => {
-    const config = buildCascadeConfig({
-      modelId: 1419,
-      systemPrompt: "pi system prompt",
+    const names = sections.map((s) => s.item.value);
+    for (const excluded of EXCLUDED_SECTIONS) {
+      assert.equal(names.includes(excluded), false, `must exclude ${excluded}`);
+    }
+
+    assert.deepEqual(mixin.value.resolutionPolicy, {
+      unknownComponentPolicy: 1,
+      emptyComponentPolicy: 1,
     });
-
-    const content =
-      config.plannerConfig.plannerTypeConfig.value.promptSections[0].item.value.content;
-
-    assert.equal(content.includes("CRITICAL TOOL USE DIRECTIVE"), false);
-    assert.equal(content.includes("Antigravity built-in tools"), false);
-    assert.equal(content.startsWith("#"), false);
-  });
-
-  test("falls back to a default prompt when systemPrompt is empty", () => {
-    const config = buildCascadeConfig({
-      modelId: 1419,
-      systemPrompt: "",
-    });
-
-    const content =
-      config.plannerConfig.plannerTypeConfig.value.promptSections[0].item.value.content;
-
-    assert.ok(content.length > 0);
-    assert.equal(content.includes("CRITICAL TOOL USE DIRECTIVE"), false);
   });
 
   test("uses the instance-unique MCP server name as the tool provider", () => {
     const config = buildCascadeConfig({
       modelId: 1419,
-      systemPrompt: "prompt",
       mcpServerName: "pi-tools-4321",
     });
 
@@ -68,33 +70,32 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
     assert.equal(tools[0].source.value, "pi-tools-4321");
   });
 
-  test("injects conversation_history as a second prompt section when provided", () => {
+  test("appends conversation_history after builtin sections when provided", () => {
     const config = buildCascadeConfig({
       modelId: 1419,
-      systemPrompt: "pi system prompt",
       conversationHistory: "[User]: codename is ZETA-9\n\n[Assistant]: Noted.",
     });
 
     const sections = config.plannerConfig.plannerTypeConfig.value.promptSections;
-    assert.equal(sections.length, 2);
-    assert.equal(sections[0].item.value.title, "pi_system");
-    assert.equal(sections[0].item.value.content, "pi system prompt");
-    assert.equal(sections[1].item.value.title, "conversation_history");
-    assert.ok(sections[1].item.value.content.includes("ZETA-9"));
-    assert.ok(sections[1].item.value.content.includes("conversation history"));
+    assert.equal(sections.length, EXPECTED_BUILTIN_SECTIONS.length + 1);
+    const last = sections[sections.length - 1];
+    assert.equal(last.item.case, "custom");
+    if (last.item.case === "custom") {
+      assert.equal(last.item.value.title, "conversation_history");
+      assert.ok(last.item.value.content.includes("ZETA-9"));
+      assert.ok(last.item.value.content.includes("conversation history"));
+    }
   });
 
   test("omits the conversation_history section when history is absent or blank", () => {
     for (const conversationHistory of [undefined, "", "   \n\t "]) {
       const config = buildCascadeConfig({
         modelId: 1419,
-        systemPrompt: "prompt",
         conversationHistory,
       });
 
       const sections = config.plannerConfig.plannerTypeConfig.value.promptSections;
-      assert.equal(sections.length, 1);
-      assert.equal(sections[0].item.value.title, "pi_system");
+      assert.equal(sections.length, EXPECTED_BUILTIN_SECTIONS.length);
     }
   });
 
@@ -102,24 +103,9 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
     const config = buildCascadeConfig({
       modelId: 1528,
       modelName: "gemini-4-hydrogen-xhigh",
-      systemPrompt: "System instruction",
     });
 
     assert.equal(config.plannerConfig.requestedModel.choice.value, 1528);
     assert.equal(config.plannerConfig.modelName, "gemini-4-hydrogen-xhigh");
-  });
-
-  test("passes systemPrompt through unchanged without string-level harness replacement", () => {
-    const rawPrompt =
-      "You are an expert coding assistant operating inside pi, a coding agent harness.\n<project_context>\nMention: pi, a coding agent harness\n</project_context>";
-    const config = buildCascadeConfig({
-      modelId: 1419,
-      systemPrompt: rawPrompt,
-    });
-
-    const content =
-      config.plannerConfig.plannerTypeConfig.value.promptSections[0].item.value.content;
-
-    assert.equal(content, rawPrompt);
   });
 });

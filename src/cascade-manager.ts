@@ -20,7 +20,6 @@ export interface TurnContext {
   branch: Array<{ id?: string; role?: string; timestamp?: number; [key: string]: any }>;
   modelId: number;
   modelName?: string;
-  systemPrompt: string;
   mcpServerName?: string;
   /**
    * Serialized transcript of every message that precedes the current turn.
@@ -170,7 +169,7 @@ export class CascadeManager {
    * Handles history rewinding via revertToCascadeStep when branch diversion is detected.
    */
   async ensureTurnCascade(ctx: TurnContext): Promise<TurnCascade> {
-    const { sessionId, branch, modelId, modelName, systemPrompt } = ctx;
+    const { sessionId, branch, modelId, modelName } = ctx;
     const client = await this.lsConnection.ensureClient();
     const currentGen = this.lsConnection.generation;
     let binding = this.bindingStore.get(sessionId);
@@ -307,7 +306,6 @@ export class CascadeManager {
               overrideConfig: buildCascadeConfig({
                 modelId,
                 modelName,
-                systemPrompt,
                 mcpServerName: ctx.mcpServerName,
                 // The trajectory is rolled back in place, so the history the Cascade
                 // owns up to the revert point stays valid; only re-assert what it

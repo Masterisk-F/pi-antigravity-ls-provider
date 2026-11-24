@@ -33,7 +33,6 @@ describe("CascadeManager Generation & Reconnect History Recovery (Unit)", () => 
       sessionId: "test-sess",
       branch: [{ id: "m1", role: "user", content: "hello" }],
       modelId: 100,
-      systemPrompt: "sys",
     });
 
     assert.strictEqual(t1.cascade.cascadeId, "casc-gen-1");
@@ -65,7 +64,6 @@ describe("CascadeManager Generation & Reconnect History Recovery (Unit)", () => 
         { id: "m3", role: "user", content: "next prompt" },
       ],
       modelId: 100,
-      systemPrompt: "sys",
       priorHistory: "[User]: hello\n\n[Assistant]: world",
     });
 
@@ -117,7 +115,6 @@ describe("CascadeManager Generation & Reconnect History Recovery (Unit)", () => 
         { id: "m3", role: "user", content: "Turn 2" },
       ],
       modelId: 100,
-      systemPrompt: "sys",
     });
 
     assert.strictEqual(t.cascade.cascadeId, "casc-resumed-fallback");
@@ -164,7 +161,6 @@ describe("CascadeManager Generation & Reconnect History Recovery (Unit)", () => 
       sessionId: "tool-sess",
       branch: [{ id: "u1", role: "user", content: "read foo.txt" }],
       modelId: 100,
-      systemPrompt: "sys",
     });
 
     // LS dies during tool execution; generation advances to 2
@@ -189,7 +185,6 @@ describe("CascadeManager Generation & Reconnect History Recovery (Unit)", () => 
         },
       ],
       modelId: 100,
-      systemPrompt: "sys",
     });
 
     assert.strictEqual(resumeCalled, false, "Must not resume a dead in-flight tool-loop cascade across LS restart");

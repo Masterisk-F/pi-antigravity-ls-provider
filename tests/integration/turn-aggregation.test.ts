@@ -100,13 +100,15 @@ describe("Sequential User Messages Integration", { skip: !HAS_LS_BINARY }, () =>
       });
 
       const steps = hist.trajectory?.steps || [];
-      // Step 0: User Prompt 1
-      // Step 1: User Prompt 2 (Framing)
-      // Step 2: Planner Response
-      assert.ok(steps.length >= 3, `Expected at least 3 steps, got ${steps.length}`);
-      assert.strictEqual(steps[0].type, 14, "Step 0 should be USER_INPUT");
-      assert.strictEqual(steps[1].type, 14, "Step 1 should be USER_INPUT");
-      assert.strictEqual(steps[2].type, 15, "Step 2 should be PLANNER_RESPONSE");
+      // Step 0: System Prompt (USER_INPUT)
+      // Step 1: User Prompt 1
+      // Step 2: User Prompt 2 (Framing)
+      // Step 3: Planner Response
+      assert.ok(steps.length >= 4, `Expected at least 4 steps, got ${steps.length}`);
+      assert.strictEqual(steps[0].type, 14, "Step 0 should be USER_INPUT (system)");
+      assert.strictEqual(steps[1].type, 14, "Step 1 should be USER_INPUT (user 1)");
+      assert.strictEqual(steps[2].type, 14, "Step 2 should be USER_INPUT (user 2)");
+      assert.strictEqual(steps[3].type, 15, "Step 3 should be PLANNER_RESPONSE");
     } finally {
       cascadeManager.clearAll();
       await mcpServer.stop();
