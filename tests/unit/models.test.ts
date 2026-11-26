@@ -131,20 +131,77 @@ describe("ModelCatalog Resolution & Model Isolation", () => {
     });
   });
 
-  describe("Strict Model Separation (Gemini 3.8 Flash vs Gemini 4 Argon vs Gemini 4 Hydrogen)", () => {
-    test("flash, argon, and hydrogen must never share the same numericId or modelName prefix", () => {
+  describe("Gemini 4 Neon (Numeric IDs: 1532, 1533, 1534, 1535)", () => {
+    test("resolves effort: low / minimal to 1534 and gemini-4-neon-low", () => {
+      const resLow = catalog.resolveModel("gemini-4-neon", "low");
+      assert.equal(resLow.numericId, 1534);
+      assert.equal(resLow.modelName, "gemini-4-neon-low");
+
+      const resMinimal = catalog.resolveModel("gemini-4-neon", "minimal");
+      assert.equal(resMinimal.numericId, 1534);
+      assert.equal(resMinimal.modelName, "gemini-4-neon-low");
+    });
+
+    test("resolves effort: medium to 1533 and gemini-4-neon-medium", () => {
+      const res = catalog.resolveModel("gemini-4-neon", "medium");
+      assert.equal(res.numericId, 1533);
+      assert.equal(res.modelName, "gemini-4-neon-medium");
+    });
+
+    test("resolves effort: high to 1532 and gemini-4-neon-high", () => {
+      const res = catalog.resolveModel("gemini-4-neon", "high");
+      assert.equal(res.numericId, 1532);
+      assert.equal(res.modelName, "gemini-4-neon-high");
+    });
+
+    test("resolves effort: unspecified to 1532 (default: high)", () => {
+      const res = catalog.resolveModel("gemini-4-neon");
+      assert.equal(res.numericId, 1532);
+      assert.equal(res.modelName, "gemini-4-neon-high");
+    });
+
+    test("resolves effort: xhigh / max to 1535 and gemini-4-neon-xhigh", () => {
+      const resXhigh = catalog.resolveModel("gemini-4-neon", "xhigh");
+      assert.equal(resXhigh.numericId, 1535);
+      assert.equal(resXhigh.modelName, "gemini-4-neon-xhigh");
+
+      const resMax = catalog.resolveModel("gemini-4-neon", "max");
+      assert.equal(resMax.numericId, 1535);
+      assert.equal(resMax.modelName, "gemini-4-neon-xhigh");
+    });
+
+    test("resolves with provider prefix antigravity-ls/gemini-4-neon", () => {
+      const res = catalog.resolveModel("antigravity-ls/gemini-4-neon", "high");
+      assert.equal(res.numericId, 1532);
+      assert.equal(res.modelName, "gemini-4-neon-high");
+    });
+
+    test("resolves legacy underscore alias gemini_4_neon", () => {
+      const res = catalog.resolveModel("gemini_4_neon", "xhigh");
+      assert.equal(res.numericId, 1535);
+      assert.equal(res.modelName, "gemini-4-neon-xhigh");
+    });
+  });
+
+  describe("Strict Model Separation (Gemini 3.8 Flash vs Gemini 4 Argon vs Gemini 4 Hydrogen vs Gemini 4 Neon)", () => {
+    test("flash, argon, hydrogen, and neon must never share the same numericId or modelName prefix", () => {
       for (const effort of ["low", "medium", "high", "xhigh"]) {
         const flash = catalog.resolveModel("gemini-3.8-flash", effort);
         const argon = catalog.resolveModel("gemini-4-argon", effort);
         const hydrogen = catalog.resolveModel("gemini-4-hydrogen", effort);
+        const neon = catalog.resolveModel("gemini-4-neon", effort);
 
-        assert.notEqual(flash.numericId, argon.numericId, `flash and argon numericId must differ for effort ${effort}`);
-        assert.notEqual(flash.numericId, hydrogen.numericId, `flash and hydrogen numericId must differ for effort ${effort}`);
-        assert.notEqual(argon.numericId, hydrogen.numericId, `argon and hydrogen numericId must differ for effort ${effort}`);
+        const ids = [flash.numericId, argon.numericId, hydrogen.numericId, neon.numericId];
+        assert.equal(
+          new Set(ids).size,
+          ids.length,
+          `numericIds must all differ for effort ${effort}: ${ids.join(", ")}`
+        );
 
         assert.ok(flash.modelName?.startsWith("gemini-3.8-flash-"));
         assert.ok(argon.modelName?.startsWith("gemini-4-argon-"));
         assert.ok(hydrogen.modelName?.startsWith("gemini-4-hydrogen-"));
+        assert.ok(neon.modelName?.startsWith("gemini-4-neon-"));
       }
     });
   });

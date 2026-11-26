@@ -5,6 +5,7 @@
  * - gemini-3.8-flash (effort: low, medium, high)
  * - gemini-4-argon   (effort: low, medium, high)
  * - gemini-4-hydrogen (effort: low, medium, high, xhigh)
+ * - gemini-4-neon     (effort: low, medium, high, xhigh)
  * - claude-sonnet-5-5 (effort: low, medium, high)
  * - claude-opus-5-5   (effort: low, medium, high)
  * - gpt-oss-120b      (single tier)
@@ -123,6 +124,30 @@ export const ANTIGRAVITY_LS_MODELS: AntigravityModelDefinition[] = [
       return {
         numericId: idMap[e],
         modelName: `gemini-4-hydrogen-${e}`,
+      };
+    },
+  },
+  {
+    id: "gemini-4-neon",
+    name: "Gemini 4 Neon",
+    type: "chat",
+    reasoning: true,
+    thinkingLevelMap: FOUR_TIER_MAP,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 1000000,
+    maxTokens: 64000,
+    resolveTier: (effort) => {
+      const e = normalizeEffort(effort, "high", true);
+      const idMap: Record<EffortTier, number> = {
+        low: 1534,
+        medium: 1533,
+        high: 1532,
+        xhigh: 1535,
+      };
+      return {
+        numericId: idMap[e],
+        modelName: `gemini-4-neon-${e}`,
       };
     },
   },
