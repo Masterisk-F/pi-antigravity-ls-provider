@@ -237,6 +237,114 @@ export function extractTurnUserPrompts(
   return userTexts;
 }
 
+export interface ExtractedChatModelUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  reasoning: number;
+  totalTokens: number;
+  usageKey: string | null;
+}
+
+/**
+ * Extracts normalized token usage from the most recent `chatModel` entry in
+ * Antigravity LS `generatorMetadata`.
+ *
+ * Antigravity LS reports `inputTokens` as uncached input tokens only, while the
+ * cached conversation prefix is reported separately in `cacheReadTokens`.
+ * `pi`'s `calculateContextTokens()` trusts `totalTokens` when non-zero, so
+ * `totalTokens` must sum all four token buckets (`input + output + cacheRead + cacheWrite`).
+ */
+export function extractLatestChatModelUsage(
+  generatorMetadata: readonly any[] | undefined | null
+): ExtractedChatModelUsage | null {
+  if (!Array.isArray(generatorMetadata) || generatorMetadata.length === 0) {
+    return null;
+  }
+
+  for (let i = generatorMetadata.length - 1; i >= 0; i--) {
+    const entry = generatorMetadata[i];
+    if (entry?.metadata?.case !== "chatModel") continue;
+    const usage = entry.metadata.value?.usage;
+    if (!usage) continue;
+
+    const input = Number(usage.inputTokens || 0);
+    const output = Number(usage.outputTokens || 0);
+    const cacheRead = Number(usage.cacheReadTokens || 0);
+    const cacheWrite = Number(usage.cacheWriteTokens || 0);
+    const reasoning = Number(usage.thinkingOutputTokens || 0);
+    const totalTokens = input + output + cacheRead + cacheWrite;
+
+    const stepIndicesKey =
+      Array.isArray(entry.stepIndices) && entry.stepIndices.length > 0
+        ? `steps:${entry.stepIndices.join(",")}`
+        : null;
+    const usageKey =
+      (typeof usage.messageId === "string" && usage.messageId) ||
+      (typeof usage.responseId === "string" && usage.responseId) ||
+      stepIndicesKey;
+
+    return {
+      input,
+      output,
+      cacheRead,
+      cacheWrite,
+      reasoning,
+      totalTokens,
+      usageKey,
+    };
+  }
+
+  return null;
+}
+
+/** Tracks generator metadata keys already attributed on a Cascade to avoid double-counting parallel tool calls. */
+const seenUsageKeysByCascade = new WeakMap<object, Set<string>>();
+
+async function populateTurnUsage(
+  lsConnection: LsConnection,
+  cascade: Cascade,
+  message: AssistantMessage
+): Promise<void> {
+  try {
+    const client = await lsConnection.ensureClient();
+    const getGenMeta = (client as any)?.lsClient?.getCascadeTrajectoryGeneratorMetadata;
+    if (typeof getGenMeta !== "function") return;
+
+    const genMeta = await getGenMeta.call((client as any).lsClient, {
+      cascadeId: cascade.cascadeId,
+    });
+    const extracted = extractLatestChatModelUsage(genMeta?.generatorMetadata);
+    if (!extracted) return;
+
+    let seen = seenUsageKeysByCascade.get(cascade);
+    if (!seen) {
+      seen = new Set<string>();
+      seenUsageKeysByCascade.set(cascade, seen);
+    }
+
+    if (extracted.usageKey && seen.has(extracted.usageKey)) {
+      // Preserve context size for pi's footer/compaction without double-counting additive totals.
+      message.usage.totalTokens = extracted.totalTokens;
+      return;
+    }
+
+    if (extracted.usageKey) {
+      seen.add(extracted.usageKey);
+    }
+
+    message.usage.input = extracted.input;
+    message.usage.output = extracted.output;
+    message.usage.cacheRead = extracted.cacheRead;
+    message.usage.cacheWrite = extracted.cacheWrite;
+    message.usage.reasoning = extracted.reasoning;
+    message.usage.totalTokens = extracted.totalTokens;
+  } catch {
+    // ignore usage errors
+  }
+}
+
 export function createStreamSimple(deps: ProviderStreamDeps) {
   const { lsConnection, cascadeManager, roundTrip, modelCatalog, mcpServer, verbose } = deps;
 
@@ -514,6 +622,8 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
             cascade
           );
 
+          await populateTurnUsage(lsConnection, cascade, message);
+
           message.stopReason = "toolUse";
           stream.push({ type: "done", reason: "toolUse", message });
           stream.end(message);
@@ -590,29 +700,7 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
             }
 
             // Collect token usage from generator metadata
-            try {
-              const client = await lsConnection.ensureClient();
-              const genMeta = await client.lsClient.getCascadeTrajectoryGeneratorMetadata({
-                cascadeId: cascade.cascadeId,
-              });
-              const gmList = genMeta.generatorMetadata || [];
-              if (gmList.length > 0) {
-                const latest = gmList[gmList.length - 1];
-                if (latest.metadata?.case === "chatModel") {
-                  const usage = latest.metadata.value.usage;
-                  if (usage) {
-                    message.usage.input = Number(usage.inputTokens || 0);
-                    message.usage.output = Number(usage.outputTokens || 0);
-                    message.usage.cacheRead = Number(usage.cacheReadTokens || 0);
-                    message.usage.cacheWrite = Number(usage.cacheWriteTokens || 0);
-                    message.usage.totalTokens =
-                      message.usage.input + message.usage.output;
-                  }
-                }
-              }
-            } catch {
-              // ignore usage errors
-            }
+            await populateTurnUsage(lsConnection, cascade, message);
 
             // Record turn end for rewind binding BEFORE ending stream.
             // pi's runtime messages do not always carry an `id` (only session entries do),
