@@ -20,13 +20,100 @@ import {
   type ToolResultMessage,
 } from "@earendil-works/pi-ai";
 import type { Cascade } from "antigravity-client";
-import { type LsConnection, ANTIGRAVITY_IDE_VERSION } from "./ls-connection.js";
+import { type LsConnection, ANTIGRAVITY_IDE_VERSION, LS_HEALTH_CHECK_TIMEOUT_MS } from "./ls-connection.js";
 import type { CascadeManager } from "./cascade-manager.js";
 import type { RoundTrip, ParkEvent } from "./tool-bridge/round-trip.js";
 import type { ModelCatalog } from "./models.js";
 import { buildCascadeConfig } from "./cascade-config.js";
 
 import type { McpBridgeServer } from "./tool-bridge/mcp-server.js";
+
+export interface TurnOutcome {
+  kind: "completed" | "error";
+  /** Response text of the last plannerResponse step in the turn (completed only). */
+  text?: string;
+  /** Thinking text of the last plannerResponse step in the turn (completed only). */
+  thinking?: string;
+  /** Error description extracted from the error step (error only). */
+  errorMessage?: string;
+}
+
+function isErrorStep(step: any): boolean {
+  return (
+    step?.type === "CORTEX_STEP_TYPE_ERROR_MESSAGE" ||
+    step?.type === 17 ||
+    step?.step?.case === "errorMessage"
+  );
+}
+
+function isErrorStatus(step: any): boolean {
+  return step?.status === 7 || step?.status === "CORTEX_STEP_STATUS_ERROR";
+}
+
+function isPlannerResponseDone(step: any): boolean {
+  const isPlanner = step?.type === "plannerResponse" || step?.type === 15 || step?.step?.case === "plannerResponse";
+  if (!isPlanner) return false;
+  return step?.status === 3 || step?.status === "CORTEX_STEP_STATUS_DONE";
+}
+
+/**
+ * Extracts the current turn's outcome from a Cascade trajectory, ignoring everything
+ * before `turnBaselineStepCount`.
+ *
+ * Earlier turns' steps stay in the trajectory forever, so a whole-history scan reports the
+ * previous turn's `Turn timed out` error as if it were this turn's — which is what makes
+ * pi's automatic retry fail instantly instead of retrying.
+ */
+export function extractTurnOutcomeFromSteps(
+  steps: readonly any[] | undefined | null,
+  turnBaselineStepCount: number
+): TurnOutcome | null {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  const start = Math.max(0, Math.min(turnBaselineStepCount, steps.length));
+  const turnSteps = steps.slice(start);
+  if (turnSteps.length === 0) return null;
+
+  const errStep = turnSteps.find(isErrorStep);
+  if (errStep) {
+    const errorObj = errStep.errorMessage?.error || errStep.step?.value?.error || errStep.error;
+    const errMsg =
+      errorObj?.shortError ||
+      errorObj?.userErrorMessage ||
+      errorObj?.modelErrorMessage ||
+      "Language Server execution terminated due to error";
+    return { kind: "error", errorMessage: errMsg };
+  }
+
+  const lastStep = turnSteps[turnSteps.length - 1];
+  if (isErrorStatus(lastStep)) {
+    const errorObj = lastStep.error;
+    const errMsg =
+      errorObj?.shortError ||
+      errorObj?.userErrorMessage ||
+      errorObj?.modelErrorMessage ||
+      "Language Server execution terminated prematurely.";
+    return { kind: "error", errorMessage: errMsg };
+  }
+
+  const plannerSteps = turnSteps.filter(isPlannerResponseDone);
+  const lastPlanner = plannerSteps[plannerSteps.length - 1];
+  if (lastPlanner) {
+    const value = lastPlanner.step?.value ?? lastPlanner.value ?? {};
+    return {
+      kind: "completed",
+      text: typeof value.response === "string" ? value.response : undefined,
+      thinking: typeof value.thinking === "string" ? value.thinking : undefined,
+    };
+  }
+
+  return null;
+}
+
+/** Number of steps the Cascade already holds; everything below it belongs to earlier turns. */
+export function captureTrajectoryStepCount(cascade: unknown): number {
+  const steps = (cascade as any)?.state?.trajectory?.steps;
+  return Array.isArray(steps) ? steps.length : 0;
+}
 
 export interface ProviderStreamDeps {
   lsConnection: LsConnection;
@@ -35,6 +122,8 @@ export interface ProviderStreamDeps {
   modelCatalog: ModelCatalog;
   mcpServer?: McpBridgeServer;
   verbose?: boolean;
+  /** Inactivity timeout before the turn is declared dead. Exposed for tests. */
+  turnTimeoutMs?: number;
 }
 
 /** Provider id this extension registers; used to tell "our own" assistant turns apart. */
@@ -347,6 +436,7 @@ async function populateTurnUsage(
 
 export function createStreamSimple(deps: ProviderStreamDeps) {
   const { lsConnection, cascadeManager, roundTrip, modelCatalog, mcpServer, verbose } = deps;
+  const turnTimeoutMs = deps.turnTimeoutMs ?? 120000;
 
   return function streamSimple(
     model: Model<any>,
@@ -420,6 +510,8 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
         let thinkingBlock: ThinkingContent | null = null;
         let hasStarted = false;
         let timeoutTimer: NodeJS.Timeout | null = null;
+        /** Trajectory step count before this turn's prompts, so past turns' steps are ignored. */
+        let turnBaselineStepCount = 0;
 
         const clearTurnTimeout = () => {
           if (timeoutTimer) {
@@ -428,20 +520,122 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           }
         };
 
-        const resetTurnTimeout = (ms = 120000) => {
+        const resetTurnTimeout = (ms = turnTimeoutMs) => {
           clearTurnTimeout();
           timeoutTimer = setTimeout(() => {
-            if (isDone) return;
-            isDone = true;
-            cleanupListeners();
-            cascade.cancel().catch(() => {});
-            roundTrip.abortAll("Turn timed out");
-            message.stopReason = "error";
-            message.errorMessage = "Antigravity LS response timed out after 120s of inactivity.";
-            stream.push({ type: "error", reason: "error", error: message });
-            stream.end(message);
+            void onTurnTimeout();
           }, ms);
           timeoutTimer?.unref?.();
+        };
+
+        /**
+         * Declares the turn dead after `turnTimeoutMs` without a single LS event.
+         *
+         * Before giving up, ask the LS for the trajectory once: the stream can lose the
+         * final `idle`/`errorMessage`, in which case the turn already finished and the
+         * only wrong thing would be to wait another 120s and then report a failure.
+         */
+        const onTurnTimeout = async () => {
+          if (isDone) return;
+
+          const outcome = await inspectTrajectory();
+          if (isDone) return;
+
+          if (outcome?.kind === "error") {
+            isDone = true;
+            cleanupListeners();
+            message.stopReason = "error";
+            message.errorMessage = outcome.errorMessage!;
+            stream.push({ type: "error", reason: "error", error: message });
+            stream.end(message);
+            return;
+          }
+
+          if (outcome?.kind === "completed") {
+            isDone = true;
+            cleanupListeners();
+            if (!textBlock && outcome.text) {
+              textBlock = { type: "text", text: "" };
+              message.content.push(textBlock);
+              const idx = message.content.length - 1;
+              stream.push({ type: "text_start", contentIndex: idx, partial: message });
+              textBlock.text = outcome.text;
+              stream.push({
+                type: "text_delta",
+                contentIndex: idx,
+                delta: outcome.text,
+                partial: message,
+              });
+            }
+            if (thinkingBlock) {
+              const idx = message.content.indexOf(thinkingBlock);
+              stream.push({
+                type: "thinking_end",
+                contentIndex: idx,
+                content: thinkingBlock.thinking,
+                partial: message,
+              });
+              thinkingBlock = null;
+            }
+            if (textBlock) {
+              const idx = message.content.indexOf(textBlock);
+              stream.push({
+                type: "text_end",
+                contentIndex: idx,
+                content: textBlock.text,
+                partial: message,
+              });
+              textBlock = null;
+            }
+            const currentLeaf = context.messages[context.messages.length - 1] as any;
+            const leafKey = resolveLeafKey(currentLeaf, context.messages.length);
+            await cascadeManager.recordTurnEnd(sessionId, leafKey, cascade, {
+              branch: context.messages as any,
+              assistantMessage: message as any,
+            });
+            message.stopReason = "stop";
+            stream.push({ type: "done", reason: "stop", message });
+            stream.end(message);
+            return;
+          }
+
+          // Genuinely silent: give up on this Cascade so pi's retry starts from a live one.
+          isDone = true;
+          cleanupListeners();
+          cascade.cancel().catch(() => {});
+          markCascadeStale();
+          roundTrip.abortAll("Turn timed out");
+          message.stopReason = "error";
+          message.errorMessage = `Antigravity LS response timed out after ${Math.round(turnTimeoutMs / 1000)}s of inactivity.`;
+          stream.push({ type: "error", reason: "error", error: message });
+          stream.end(message);
+        };
+
+        /**
+         * `cancel()` permanently stops the Cascade's state stream (the client library exits
+         * its listen loop on the resulting Canceled error), so the Cascade must never be reused.
+         * Keeping the binding would make every retry replay the same dead turn.
+         */
+        const markCascadeStale = () => {
+          try {
+            cascadeManager.clearSession?.(sessionId);
+          } catch {
+            // never let binding cleanup fail the turn
+          }
+        };
+
+        /** Reads the current turn's outcome from the LS trajectory; null when undecidable. */
+        const inspectTrajectory = async (): Promise<TurnOutcome | null> => {
+          try {
+            const client = await lsConnection.ensureClient();
+            const history = await client.lsClient.getCascadeTrajectory(
+              { cascadeId: cascade.cascadeId },
+              { timeoutMs: LS_HEALTH_CHECK_TIMEOUT_MS }
+            );
+            return extractTurnOutcomeFromSteps(history?.trajectory?.steps, turnBaselineStepCount);
+          } catch {
+            return null;
+          }
         };
 
         cleanupListeners = () => {
@@ -466,6 +660,7 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           isDone = true;
           cleanupListeners();
           cascade.cancel().catch(() => {});
+          markCascadeStale();
           roundTrip.abortAll("Antigravity LS process exited unexpectedly");
           message.stopReason = "error";
           message.errorMessage = `Antigravity LS process exited unexpectedly${
@@ -480,6 +675,7 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           isDone = true;
           cleanupListeners();
           cascade.cancel().catch(() => {});
+          markCascadeStale();
           roundTrip.abortAll("Turn aborted");
           message.stopReason = "aborted";
           stream.push({ type: "error", reason: "aborted", error: message });
@@ -647,35 +843,23 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
               return;
             }
 
+            // Check if model terminated abnormally without producing any text or thinking blocks (D-03)
+            // (e.g. unknown model key in LS executor, quota rejection, or executor failure)
+            let errorOutcome: TurnOutcome | null = null;
+            if (!textBlock && !thinkingBlock) {
+              errorOutcome = await inspectTrajectory();
+              if (isDone) return;
+            }
+
             isDone = true;
             cleanupListeners();
 
-            // Check if model terminated abnormally without producing any text or thinking blocks (D-03)
-            // (e.g. unknown model key in LS executor, quota rejection, or executor failure)
-            if (!textBlock && !thinkingBlock) {
-              try {
-                const client = await lsConnection.ensureClient();
-                const history = await client.lsClient.getCascadeTrajectory({ cascadeId: cascade.cascadeId });
-                const steps = history.trajectory?.steps || [];
-                const errStep = steps.find(
-                  (s: any) => s.type === "CORTEX_STEP_TYPE_ERROR_MESSAGE" || s.type === 17 || s.step?.case === "errorMessage"
-                );
-                if (errStep) {
-                  const errorObj = (errStep as any).errorMessage?.error || (errStep as any).step?.value?.error;
-                  const errMsg =
-                    errorObj?.shortError ||
-                    errorObj?.userErrorMessage ||
-                    errorObj?.modelErrorMessage ||
-                    "Language Server execution terminated due to error";
-                  message.stopReason = "error";
-                  message.errorMessage = errMsg;
-                  stream.push({ type: "error", reason: "error", error: message });
-                  stream.end(message);
-                  return;
-                }
-              } catch {
-                // fall through to normal completion if trajectory inspection fails
-              }
+            if (errorOutcome?.kind === "error") {
+              message.stopReason = "error";
+              message.errorMessage = errorOutcome.errorMessage!;
+              stream.push({ type: "error", reason: "error", error: message });
+              stream.end(message);
+              return;
             }
 
             if (thinkingBlock) {
@@ -742,6 +926,9 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
         (lsConnection as any).once?.("exit", onLsExit);
         (lsConnection as any).once?.("disconnect", onLsExit);
 
+        // Everything the trajectory already holds belongs to earlier turns.
+        turnBaselineStepCount = captureTrajectoryStepCount(cascade);
+
         // Deliver tool results to Language Server now that all listeners are active (D-01):
         // 1. Flush any results staged by pi.on("tool_result")
         roundTrip.flushStagedResults();
@@ -774,6 +961,29 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
           turn.isFreshCascade && systemPrompt
             ? [systemPrompt, ...basePrompts]
             : basePrompts;
+
+        // D-03: a `tools/call` that arrived while no stream was listening (the second call of a
+        // parallel pair, or the LS's follow-up after its own timeout) sits in `parkedCalls` with
+        // nobody to hand it to. Both sides then wait for each other until the inactivity timeout.
+        const pendingCalls = roundTrip.getPendingCalls();
+        if (promptsToSend.length === 0) {
+          if (pendingCalls.length > 0) {
+            if (verbose) {
+              console.error(
+                `[provider-stream] Draining orphaned parked call ${pendingCalls[0].toolName} (${pendingCalls[0].callId})`
+              );
+            }
+            await onPark({
+              callId: pendingCalls[0].callId,
+              toolName: pendingCalls[0].toolName,
+              args: pendingCalls[0].args,
+            });
+            return;
+          }
+        } else if (pendingCalls.length > 0) {
+          // A new user prompt supersedes anything the previous turn left behind.
+          roundTrip.abortAll("Superseded by new user prompt");
+        }
 
         if (promptsToSend.length > 0) {
           const client = await lsConnection.ensureClient();
@@ -841,36 +1051,18 @@ export function createStreamSimple(deps: ProviderStreamDeps) {
 
           // Guard against already-idle or aborted cascade (D-03):
           // If cascade is already idle with no active generation and no parked calls,
-          // check if an error occurred in LS trajectory rather than hanging for 120s.
+          // check if this turn already ended in error on the LS rather than hanging for 120s.
           if ((cascade.state.status as any) === "idle" || (cascade.state.status as any) === 1) {
             queueMicrotask(async () => {
               if (isDone) return;
-              try {
-                const client = await lsConnection.ensureClient();
-                const history = await client.lsClient.getCascadeTrajectory({ cascadeId: cascade.cascadeId });
-                const steps = history.trajectory?.steps || [];
-                const lastStep = steps.length > 0 ? steps[steps.length - 1] : null;
-                const errStep = steps.find(
-                  (s: any) => s.type === "CORTEX_STEP_TYPE_ERROR_MESSAGE" || s.type === 17 || s.step?.case === "errorMessage"
-                );
-                if (errStep || (lastStep && ((lastStep as any).status === 7 || (lastStep as any).status === "CORTEX_STEP_STATUS_ERROR"))) {
-                  const errorObj = (errStep as any)?.errorMessage?.error || (errStep as any)?.step?.value?.error || (lastStep as any)?.error;
-                  const errMsg =
-                    errorObj?.userErrorMessage ||
-                    errorObj?.shortError ||
-                    errorObj?.modelErrorMessage ||
-                    "Language Server execution terminated prematurely.";
-                  if (isDone) return;
-                  isDone = true;
-                  cleanupListeners();
-                  message.stopReason = "error";
-                  message.errorMessage = errMsg;
-                  stream.push({ type: "error", reason: "error", error: message });
-                  stream.end(message);
-                }
-              } catch {
-                // ignore
-              }
+              const outcome = await inspectTrajectory();
+              if (isDone || outcome?.kind !== "error") return;
+              isDone = true;
+              cleanupListeners();
+              message.stopReason = "error";
+              message.errorMessage = outcome.errorMessage!;
+              stream.push({ type: "error", reason: "error", error: message });
+              stream.end(message);
             });
           }
         }
