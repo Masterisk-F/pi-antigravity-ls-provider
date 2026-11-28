@@ -19,6 +19,36 @@ setInterval(() => {}, 10000);
   return scriptPath;
 }
 
+/**
+ * Fake LS that records its own PID and (optionally) ignores SIGTERM, so the test can
+ * observe whether stop() escalated to SIGKILL.
+ */
+function createFakeLsBinaryScriptWithPid(dir: string, ignoreSigterm: boolean): { bin: string; pidFile: string } {
+  const scriptPath = path.join(dir, "fake-ls-pid.mjs");
+  const pidFile = path.join(dir, "ls.pid");
+  const script = `#!/usr/bin/env node
+import * as fs from "node:fs";
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+${ignoreSigterm ? 'process.on("SIGTERM", () => {});' : ""}
+process.stderr.write("listening on random port at 54321 for HTTPS\\n");
+setInterval(() => {}, 10000);
+`;
+  fs.writeFileSync(scriptPath, script, { mode: 0o755 });
+  return { bin: scriptPath, pidFile };
+}
+
+async function waitForPidFile(pidFile: string, timeoutMs = 3000): Promise<number> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(pidFile)) {
+      const raw = fs.readFileSync(pidFile, "utf8").trim();
+      if (raw) return parseInt(raw, 10);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`fake LS did not record its PID at ${pidFile}`);
+}
+
 function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -471,5 +501,117 @@ describe("LsConnection Lifecycle & Non-Shared Isolation (Unit)", () => {
       process.env.PI_AGLS_REUSE_LS = origEnv;
     }
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  describe("stop() process termination (D-05)", () => {
+    it("terminates a self-spawned LS that respects SIGTERM without escalating to SIGKILL", async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ls-conn-term-"));
+      const { bin, pidFile } = createFakeLsBinaryScriptWithPid(tmpDir, false);
+
+      const origEnv = process.env.PI_AGLS_REUSE_LS;
+      delete process.env.PI_AGLS_REUSE_LS;
+      const origConnectWithServer = AntigravityClient.connectWithServer;
+      AntigravityClient.connectWithServer = async () =>
+        ({
+          lsClient: { getUserStatus: async () => ({}) },
+          refreshMcpServers: async () => {},
+          dispose: () => {},
+        }) as any;
+
+      // Generous grace: this case must exit on SIGTERM well before it elapses.
+      const conn = new LsConnection({ binaryPath: bin, workspacePath: tmpDir, killGraceMs: 5000 });
+      try {
+        await conn.ensureClient();
+        const pid = await waitForPidFile(pidFile);
+        assert.strictEqual(isProcessAlive(pid), true, "fake LS must be running before stop()");
+
+        const startedAt = Date.now();
+        await conn.stop();
+        const elapsed = Date.now() - startedAt;
+
+        assert.ok(elapsed < 2000, `stop() should return promptly on SIGTERM (took ${elapsed}ms)`);
+        assert.strictEqual(await waitForProcessExit(pid), true, "LS must be gone after stop()");
+        assert.strictEqual(conn.isAlive(), false);
+      } finally {
+        await conn.stop();
+        AntigravityClient.connectWithServer = origConnectWithServer;
+        if (origEnv !== undefined) process.env.PI_AGLS_REUSE_LS = origEnv;
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("escalates to SIGKILL when a self-spawned LS ignores SIGTERM", async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ls-conn-kill-"));
+      const { bin, pidFile } = createFakeLsBinaryScriptWithPid(tmpDir, true);
+
+      const origEnv = process.env.PI_AGLS_REUSE_LS;
+      delete process.env.PI_AGLS_REUSE_LS;
+      const origConnectWithServer = AntigravityClient.connectWithServer;
+      AntigravityClient.connectWithServer = async () =>
+        ({
+          lsClient: { getUserStatus: async () => ({}) },
+          refreshMcpServers: async () => {},
+          dispose: () => {},
+        }) as any;
+
+      // Keep the grace period well inside the helper's 2s exit window.
+      const conn = new LsConnection({ binaryPath: bin, workspacePath: tmpDir, killGraceMs: 300 });
+      try {
+        await conn.ensureClient();
+        const pid = await waitForPidFile(pidFile);
+        assert.strictEqual(isProcessAlive(pid), true, "fake LS must be running before stop()");
+
+        await conn.stop();
+
+        assert.strictEqual(
+          await waitForProcessExit(pid),
+          true,
+          "a SIGTERM-ignoring LS must still be killed by the SIGKILL escalation"
+        );
+        assert.strictEqual(conn.isAlive(), false);
+      } finally {
+        await conn.stop();
+        AntigravityClient.connectWithServer = origConnectWithServer;
+        if (origEnv !== undefined) process.env.PI_AGLS_REUSE_LS = origEnv;
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("does not kill a reused external LS it did not spawn (D-06)", async () => {
+      const origEnv = process.env.PI_AGLS_REUSE_LS;
+      process.env.PI_AGLS_REUSE_LS = "1";
+      const origListServers = AntigravityClient.listServers;
+      const origConnectWithServer = AntigravityClient.connectWithServer;
+
+      // Use this very process as the "external" LS so we can prove stop() left it alive.
+      AntigravityClient.listServers = async () => [
+        {
+          pid: process.pid,
+          httpPort: 0,
+          httpsPort: 51111,
+          csrfToken: "tok",
+          workspaceId: "ws",
+          startTime: new Date(),
+        },
+      ];
+      AntigravityClient.connectWithServer = async () =>
+        ({
+          lsClient: { getUserStatus: async () => ({}) },
+          refreshMcpServers: async () => {},
+          dispose: () => {},
+        }) as any;
+
+      const conn = new LsConnection({ killGraceMs: 300 });
+      try {
+        await conn.ensureClient();
+        await conn.stop();
+        assert.strictEqual(isProcessAlive(process.pid), true, "test process must survive stop()");
+      } finally {
+        AntigravityClient.listServers = origListServers;
+        AntigravityClient.connectWithServer = origConnectWithServer;
+        if (origEnv !== undefined) process.env.PI_AGLS_REUSE_LS = origEnv;
+        else delete process.env.PI_AGLS_REUSE_LS;
+      }
+    });
   });
 });

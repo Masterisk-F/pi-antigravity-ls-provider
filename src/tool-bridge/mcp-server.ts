@@ -391,7 +391,10 @@ export class McpBridgeServer {
         // Purge dead pi-tools-<pid> ghost entries (D-03)
         for (const key of Object.keys(config.mcpServers)) {
           if (key === this.serverName) continue;
-          const match = key.match(/^pi-tools-(\d+)$/);
+          // The optional `p<N>-` segment absorbs the irregular naming that older
+          // versions emitted (e.g. pi-tools-p1-418947); the plain ^pi-tools-(\d+)$
+          // pattern can never match those, so they would linger forever.
+          const match = key.match(/^pi-tools-(?:p\d+-)?(\d+)$/);
           if (match) {
             const pid = parseInt(match[1], 10);
             if (!isProcessAlive(pid)) {
