@@ -20,10 +20,13 @@ export interface LsConnectionOptions {
   verbose?: boolean;
   binaryPath?: string;
   healthCheckTimeoutMs?: number;
+  /** How long to wait after SIGTERM before escalating to SIGKILL when stopping a self-spawned LS. */
+  killGraceMs?: number;
 }
 
 export const ANTIGRAVITY_IDE_VERSION = "2.28.1";
 export const LS_HEALTH_CHECK_TIMEOUT_MS = 5000;
+export const DEFAULT_KILL_GRACE_MS = 3000;
 const DEFAULT_LS_BINARY = "/opt/Antigravity/resources/bin/language_server";
 
 /**
@@ -55,6 +58,7 @@ export class LsConnection extends EventEmitter {
   private verbose: boolean;
   private binaryPath?: string;
   private healthCheckTimeoutMs: number;
+  private killGraceMs: number;
   private _generation = 0;
 
   constructor(options: LsConnectionOptions = {}) {
@@ -64,6 +68,7 @@ export class LsConnection extends EventEmitter {
     this.verbose = options.verbose ?? false;
     this.binaryPath = options.binaryPath;
     this.healthCheckTimeoutMs = options.healthCheckTimeoutMs ?? LS_HEALTH_CHECK_TIMEOUT_MS;
+    this.killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
   }
 
   get generation(): number {
@@ -329,13 +334,50 @@ export class LsConnection extends EventEmitter {
       this.client = null;
     }
 
-    if (this.lsProcess && !this.lsProcess.killed) {
-      try {
-        this.lsProcess.kill("SIGTERM");
-      } catch {
-        // ignore
-      }
-      this.lsProcess = null;
+    // Only a process this instance spawned may be killed. When PI_AGLS_REUSE_LS=1 the LS
+    // is shared with other sessions, lsProcess stays null, and this branch is skipped (D-06).
+    const proc = this.lsProcess;
+    this.lsProcess = null;
+    if (proc && !proc.killed && proc.exitCode === null) {
+      await this.terminate(proc);
     }
+  }
+
+  /**
+   * Sends SIGTERM and escalates to SIGKILL if the child has not exited within killGraceMs.
+   * The LS is spawned detached (unref'd), so it outlives this process unless explicitly killed.
+   */
+  private terminate(proc: ChildProcess): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve();
+      };
+
+      timer = setTimeout(() => {
+        if (proc.exitCode === null) {
+          try {
+            proc.kill("SIGKILL");
+          } catch {
+            // already gone
+          }
+        }
+        done();
+      }, this.killGraceMs);
+      // The grace timer must not keep the host process alive on its own.
+      timer.unref?.();
+
+      proc.once("exit", done);
+
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        done();
+      }
+    });
   }
 }

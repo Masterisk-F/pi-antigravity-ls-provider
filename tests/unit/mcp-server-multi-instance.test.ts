@@ -3,8 +3,17 @@ import * as assert from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { McpBridgeServer } from "../../src/tool-bridge/mcp-server.js";
+import { spawnSync } from "node:child_process";
+import { McpBridgeServer, isProcessAlive } from "../../src/tool-bridge/mcp-server.js";
 import { RoundTrip } from "../../src/tool-bridge/round-trip.js";
+
+/** Returns a PID that is guaranteed not to be alive (used to exercise ghost purge). */
+function deadPid(): number {
+  const child = spawnSync(process.execPath, ["-e", "process.exit(0)"]);
+  const pid = child.pid;
+  assert.strictEqual(isProcessAlive(pid), false, `spawned child PID ${pid} must be dead`);
+  return pid;
+}
 
 describe("McpBridgeServer Multi-Instance & Preservation (Unit)", () => {
   it("generates instance-unique serverName containing pid", () => {
@@ -74,5 +83,88 @@ describe("McpBridgeServer Multi-Instance & Preservation (Unit)", () => {
 
     await s1.stop();
     await s2.stop();
+  });
+
+  describe("ghost entry purge", () => {
+    async function purgeWith(initialServers: Record<string, unknown>) {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-purge-test-"));
+      const cfgPath = path.join(tmpDir, "mcp_config.json");
+      fs.writeFileSync(cfgPath, JSON.stringify({ mcpServers: initialServers }, null, 2), "utf8");
+
+      const server = new McpBridgeServer({
+        toolsProvider: () => [],
+        roundTrip: new RoundTrip(),
+        configDirs: [tmpDir],
+      });
+
+      try {
+        server.registerInMcpConfig();
+        const updated = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        return { updated, serverName: server.serverName } as const;
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    }
+
+    it("purges a dead pi-tools-<pid> entry", async () => {
+      const pid = deadPid();
+      const { updated, serverName } = await purgeWith({
+        [`pi-tools-${pid}`]: { url: "http://127.0.0.1:1/mcp" },
+      });
+
+      assert.strictEqual(updated.mcpServers[`pi-tools-${pid}`], undefined, "dead ghost must be purged");
+      assert.ok(updated.mcpServers[serverName], "own entry must still be registered");
+    });
+
+    it("purges a dead pi-tools-p<N>-<pid> entry (irregular legacy naming)", async () => {
+      const pid = deadPid();
+      const legacyKey = `pi-tools-p1-${pid}`;
+      const { updated, serverName } = await purgeWith({
+        [legacyKey]: { url: "http://127.0.0.1:1/mcp" },
+      });
+
+      assert.strictEqual(updated.mcpServers[legacyKey], undefined, "irregular legacy ghost must be purged");
+      assert.ok(updated.mcpServers[serverName], "own entry must still be registered");
+    });
+
+    it("keeps a live pi-tools-<pid> entry belonging to another session", async () => {
+      const liveKey = `pi-tools-${process.ppid}`;
+      assert.strictEqual(isProcessAlive(process.ppid), true, "parent PID must be alive");
+      assert.notStrictEqual(liveKey, `pi-tools-${process.pid}`, "must not collide with own entry");
+
+      const { updated } = await purgeWith({ [liveKey]: { url: "http://127.0.0.1:1/mcp" } });
+
+      assert.ok(updated.mcpServers[liveKey], "live entries from other sessions must survive");
+    });
+
+    it("preserves non pi-tools entries", async () => {
+      const { updated } = await purgeWith({
+        "playwright-mcp-chrome": { url: "http://127.0.0.1:2/mcp" },
+        "existing-custom-tool": { url: "http://127.0.0.1:3/mcp" },
+      });
+
+      assert.ok(updated.mcpServers["playwright-mcp-chrome"]);
+      assert.ok(updated.mcpServers["existing-custom-tool"]);
+    });
+
+    it("tolerates an empty or malformed config", async () => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-purge-corrupt-"));
+      const cfgPath = path.join(tmpDir, "mcp_config.json");
+      fs.writeFileSync(cfgPath, "not json", "utf8");
+
+      const server = new McpBridgeServer({
+        toolsProvider: () => [],
+        roundTrip: new RoundTrip(),
+        configDirs: [tmpDir],
+      });
+
+      try {
+        server.registerInMcpConfig();
+        const updated = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+        assert.ok(updated.mcpServers[server.serverName], "own entry must be registered over a corrupt config");
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
   });
 });
