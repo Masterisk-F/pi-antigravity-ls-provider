@@ -14,12 +14,38 @@ import type { RoundTrip } from "./round-trip.js";
 
 export const TOKEN_HEADER = "x-bridge-token";
 
+/**
+ * Per-`tools/call` timeout the Language Server applies to this bridge server.
+ *
+ * The LS defaults to 180s when the field is absent, which is shorter than many real
+ * tool runs (test suites, installs). When the LS gives up it drops the HTTP request and
+ * keeps going with a fresh call, leaving this side waiting on a request nobody reads
+ * and eventually timing out the turn. An hour is far beyond any interactive tool.
+ */
+export const DEFAULT_MCP_TOOL_TIMEOUT_SECONDS = 3600;
+
+/** Resolves the per-`tools/call` timeout, honouring an explicit option or the environment. */
+export function resolveMcpToolTimeoutSeconds(explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+    return Math.floor(explicit);
+  }
+  const raw = process.env.PI_AGLS_MCP_TIMEOUT_SECONDS;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.floor(parsed);
+    }
+  }
+  return DEFAULT_MCP_TOOL_TIMEOUT_SECONDS;
+}
+
 export interface McpServerOptions {
   toolsProvider: () => ToolInfo[];
   roundTrip: RoundTrip;
   instanceId?: string | number;
   verbose?: boolean;
   configDirs?: string[];
+  toolTimeoutSeconds?: number;
 }
 
 export function isProcessAlive(pid: number): boolean {
@@ -44,6 +70,7 @@ export class McpBridgeServer {
   private customConfigDirs: string[] | null = null;
   private registeredConfigPaths: string[] = [];
   private lastSyncedToolSignature: string | null = null;
+  private toolTimeoutSeconds: number;
 
   constructor(options: McpServerOptions) {
     this.toolsProvider = options.toolsProvider;
@@ -51,6 +78,7 @@ export class McpBridgeServer {
     this.instanceId = options.instanceId ?? process.pid;
     this.verbose = options.verbose ?? false;
     this.customConfigDirs = options.configDirs ? [...options.configDirs] : null;
+    this.toolTimeoutSeconds = resolveMcpToolTimeoutSeconds(options.toolTimeoutSeconds);
     this.token = crypto.randomUUID();
   }
 
@@ -227,6 +255,15 @@ export class McpBridgeServer {
         console.error(`[McpBridgeServer] tools/call: ${toolName}`, toolArgs);
       }
 
+      // The Language Server abandons a `tools/call` when its own timeout fires and the
+      // socket closes. Without observing that, the parked call would stay pending until
+      // the next turn, and a later drain would hand the dead call to pi as a tool_use.
+      const onClientClose = () => {
+        if (res.writableEnded) return;
+        this.roundTrip.reject(callId, new Error("MCP client disconnected before tool completion"));
+      };
+      res.once("close", onClientClose);
+
       try {
         const rawResult = await this.roundTrip.park(callId, toolName, toolArgs);
 
@@ -245,33 +282,29 @@ export class McpBridgeServer {
           }
         }
 
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: textResult || "(completed)",
-                },
-              ],
-            },
-          })
-        );
+        this.writeJsonRpcResult(res, {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: textResult || "(completed)",
+              },
+            ],
+          },
+        });
       } catch (err: any) {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            error: {
-              code: -32603,
-              message: err?.message || `Tool ${toolName} execution failed`,
-            },
-          })
-        );
+        this.writeJsonRpcResult(res, {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32603,
+            message: err?.message || `Tool ${toolName} execution failed`,
+          },
+        });
+      } finally {
+        res.off("close", onClientClose);
       }
       return;
     }
@@ -279,6 +312,20 @@ export class McpBridgeServer {
     // Default response for other methods (ping, etc.)
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+  }
+
+  /**
+   * Writes a JSON-RPC payload, unless the client already dropped the connection.
+   * `writeHead` on a destroyed socket throws ERR_STREAM_WRITE_AFTER_END / EPIPE.
+   */
+  private writeJsonRpcResult(res: http.ServerResponse, payload: unknown): void {
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(payload));
+    } catch {
+      // the client is gone; the parked call was already rejected by the close handler
+    }
   }
 
   private getConfigDirs(): string[] {
@@ -362,6 +409,7 @@ export class McpBridgeServer {
           headers: {
             [TOKEN_HEADER]: this.token,
           },
+          timeoutSeconds: this.toolTimeoutSeconds,
         };
 
         this.writeConfigAtomic(cfgPath, config);
@@ -398,7 +446,12 @@ export class McpBridgeServer {
         }
         const config = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
         const entry = config?.mcpServers?.[this.serverName];
-        if (!entry || entry.url !== this.serverUrl || entry.headers?.[TOKEN_HEADER] !== this.token) {
+        if (
+          !entry ||
+          entry.url !== this.serverUrl ||
+          entry.headers?.[TOKEN_HEADER] !== this.token ||
+          entry.timeoutSeconds !== this.toolTimeoutSeconds
+        ) {
           needsRegister = true;
           break;
         }
