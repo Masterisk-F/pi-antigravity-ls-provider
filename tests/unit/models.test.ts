@@ -5,77 +5,129 @@ import { ModelCatalog } from "../../src/models.js";
 describe("ModelCatalog Resolution & Model Isolation", () => {
   const catalog = new ModelCatalog();
 
-  describe("Gemini 3.8 Flash (Numeric IDs: 1318, 1319, 1320)", () => {
-    test("resolves effort: low / minimal to 1320 and gemini-3.8-flash-low", () => {
-      const resLow = catalog.resolveModel("gemini-3.8-flash", "low");
-      assert.equal(resLow.numericId, 1320);
-      assert.equal(resLow.modelName, "gemini-3.8-flash-low");
+  describe("Gemini Helium (Numeric IDs: 1556, 1557, 1558, 1559)", () => {
+    test("resolves effort: low / minimal to 1558 and gemini-helium-low", () => {
+      const resLow = catalog.resolveModel("gemini-helium", "low");
+      assert.equal(resLow.numericId, 1558);
+      assert.equal(resLow.modelName, "gemini-helium-low");
 
-      const resMinimal = catalog.resolveModel("gemini-3.8-flash", "minimal");
-      assert.equal(resMinimal.numericId, 1320);
-      assert.equal(resMinimal.modelName, "gemini-3.8-flash-low");
+      const resMinimal = catalog.resolveModel("gemini-helium", "minimal");
+      assert.equal(resMinimal.numericId, 1558);
+      assert.equal(resMinimal.modelName, "gemini-helium-low");
     });
 
-    test("resolves effort: medium / unspecified to 1319 and gemini-3.8-flash-medium", () => {
-      const resMed = catalog.resolveModel("gemini-3.8-flash", "medium");
-      assert.equal(resMed.numericId, 1319);
-      assert.equal(resMed.modelName, "gemini-3.8-flash-medium");
-
-      const resDefault = catalog.resolveModel("gemini-3.8-flash");
-      assert.equal(resDefault.numericId, 1319);
-      assert.equal(resDefault.modelName, "gemini-3.8-flash-medium");
+    test("resolves effort: medium to 1557 and gemini-helium-medium", () => {
+      const res = catalog.resolveModel("gemini-helium", "medium");
+      assert.equal(res.numericId, 1557);
+      assert.equal(res.modelName, "gemini-helium-medium");
     });
 
-    test("resolves effort: high / xhigh / max to 1318 and gemini-3.8-flash-high", () => {
-      const resHigh = catalog.resolveModel("gemini-3.8-flash", "high");
-      assert.equal(resHigh.numericId, 1318);
-      assert.equal(resHigh.modelName, "gemini-3.8-flash-high");
-
-      const resXhigh = catalog.resolveModel("gemini-3.8-flash", "xhigh");
-      assert.equal(resXhigh.numericId, 1318);
-      assert.equal(resXhigh.modelName, "gemini-3.8-flash-high");
-
-      const resMax = catalog.resolveModel("gemini-3.8-flash", "max");
-      assert.equal(resMax.numericId, 1318);
-      assert.equal(resMax.modelName, "gemini-3.8-flash-high");
+    test("resolves effort: high to 1556 and gemini-helium-high", () => {
+      const res = catalog.resolveModel("gemini-helium", "high");
+      assert.equal(res.numericId, 1556);
+      assert.equal(res.modelName, "gemini-helium-high");
     });
 
-    test("resolves with provider prefix antigravity-ls/gemini-3.8-flash", () => {
-      const res = catalog.resolveModel("antigravity-ls/gemini-3.8-flash", "medium");
-      assert.equal(res.numericId, 1319);
-      assert.equal(res.modelName, "gemini-3.8-flash-medium");
+    test("resolves effort: unspecified to 1556 (default: high)", () => {
+      const res = catalog.resolveModel("gemini-helium");
+      assert.equal(res.numericId, 1556);
+      assert.equal(res.modelName, "gemini-helium-high");
     });
 
-    test("resolves legacy underscore alias gemini_3_8_flash", () => {
-      const res = catalog.resolveModel("gemini_3_8_flash", "high");
-      assert.equal(res.numericId, 1318);
-      assert.equal(res.modelName, "gemini-3.8-flash-high");
+    test("resolves effort: xhigh / max to 1559 and gemini-helium-xhigh", () => {
+      const resXhigh = catalog.resolveModel("gemini-helium", "xhigh");
+      assert.equal(resXhigh.numericId, 1559);
+      assert.equal(resXhigh.modelName, "gemini-helium-xhigh");
+
+      const resMax = catalog.resolveModel("gemini-helium", "max");
+      assert.equal(resMax.numericId, 1559);
+      assert.equal(resMax.modelName, "gemini-helium-xhigh");
+    });
+
+    test("resolves with provider prefix antigravity-ls/gemini-helium", () => {
+      const res = catalog.resolveModel("antigravity-ls/gemini-helium", "high");
+      assert.equal(res.numericId, 1556);
+      assert.equal(res.modelName, "gemini-helium-high");
+    });
+
+    test("resolves underscore and -4- compatibility aliases for gemini-helium", () => {
+      assert.deepEqual(catalog.resolveModel("gemini_helium", "xhigh"), {
+        numericId: 1559,
+        modelName: "gemini-helium-xhigh",
+      });
+      assert.deepEqual(catalog.resolveModel("gemini-4-helium", "low"), {
+        numericId: 1558,
+        modelName: "gemini-helium-low",
+      });
+      assert.deepEqual(catalog.resolveModel("antigravity-ls/gemini-4-helium", "medium"), {
+        numericId: 1557,
+        modelName: "gemini-helium-medium",
+      });
+      assert.deepEqual(catalog.resolveModel("gemini_4_helium", "high"), {
+        numericId: 1556,
+        modelName: "gemini-helium-high",
+      });
     });
   });
 
-  describe("Gemini 4 Argon (Numeric IDs: 1417, 1418, 1419)", () => {
-    test("resolves effort: low to 1419 and gemini-4-argon-low", () => {
-      const res = catalog.resolveModel("gemini-4-argon", "low");
-      assert.equal(res.numericId, 1419);
-      assert.equal(res.modelName, "gemini-4-argon-low");
+  describe("Gemini 4 Carbon (Numeric IDs: 1427, 1437, 1438)", () => {
+    test("resolves effort: low / minimal to 1438 and gemini-4-carbon-low", () => {
+      const resLow = catalog.resolveModel("gemini-4-carbon", "low");
+      assert.equal(resLow.numericId, 1438);
+      assert.equal(resLow.modelName, "gemini-4-carbon-low");
+
+      const resMinimal = catalog.resolveModel("gemini-4-carbon", "minimal");
+      assert.equal(resMinimal.numericId, 1438);
+      assert.equal(resMinimal.modelName, "gemini-4-carbon-low");
     });
 
-    test("resolves effort: medium to 1418 and gemini-4-argon-medium", () => {
-      const res = catalog.resolveModel("gemini-4-argon", "medium");
-      assert.equal(res.numericId, 1418);
-      assert.equal(res.modelName, "gemini-4-argon-medium");
+    test("resolves effort: medium / unspecified to 1437 and gemini-4-carbon-medium", () => {
+      const resMed = catalog.resolveModel("gemini-4-carbon", "medium");
+      assert.equal(resMed.numericId, 1437);
+      assert.equal(resMed.modelName, "gemini-4-carbon-medium");
+
+      const resDefault = catalog.resolveModel("gemini-4-carbon");
+      assert.equal(resDefault.numericId, 1437);
+      assert.equal(resDefault.modelName, "gemini-4-carbon-medium");
     });
 
-    test("resolves effort: high to 1417 and gemini-4-argon-high", () => {
-      const res = catalog.resolveModel("gemini-4-argon", "high");
-      assert.equal(res.numericId, 1417);
-      assert.equal(res.modelName, "gemini-4-argon-high");
+    test("resolves effort: high / xhigh / max to 1427 and gemini-4-carbon-high", () => {
+      const resHigh = catalog.resolveModel("gemini-4-carbon", "high");
+      assert.equal(resHigh.numericId, 1427);
+      assert.equal(resHigh.modelName, "gemini-4-carbon-high");
+
+      const resXhigh = catalog.resolveModel("gemini-4-carbon", "xhigh");
+      assert.equal(resXhigh.numericId, 1427);
+      assert.equal(resXhigh.modelName, "gemini-4-carbon-high");
+
+      const resMax = catalog.resolveModel("gemini-4-carbon", "max");
+      assert.equal(resMax.numericId, 1427);
+      assert.equal(resMax.modelName, "gemini-4-carbon-high");
     });
 
-    test("resolves with provider prefix antigravity-ls/gemini-4-argon", () => {
-      const res = catalog.resolveModel("antigravity-ls/gemini-4-argon", "medium");
-      assert.equal(res.numericId, 1418);
-      assert.equal(res.modelName, "gemini-4-argon-medium");
+    test("resolves with provider prefix antigravity-ls/gemini-4-carbon", () => {
+      const res = catalog.resolveModel("antigravity-ls/gemini-4-carbon", "medium");
+      assert.equal(res.numericId, 1437);
+      assert.equal(res.modelName, "gemini-4-carbon-medium");
+    });
+
+    test("resolves underscore and non-4 compatibility aliases for gemini-4-carbon", () => {
+      assert.deepEqual(catalog.resolveModel("gemini_4_carbon", "high"), {
+        numericId: 1427,
+        modelName: "gemini-4-carbon-high",
+      });
+      assert.deepEqual(catalog.resolveModel("gemini-carbon", "low"), {
+        numericId: 1438,
+        modelName: "gemini-4-carbon-low",
+      });
+      assert.deepEqual(catalog.resolveModel("antigravity-ls/gemini-carbon", "medium"), {
+        numericId: 1437,
+        modelName: "gemini-4-carbon-medium",
+      });
+      assert.deepEqual(catalog.resolveModel("gemini_carbon", "high"), {
+        numericId: 1427,
+        modelName: "gemini-4-carbon-high",
+      });
     });
   });
 
@@ -183,30 +235,30 @@ describe("ModelCatalog Resolution & Model Isolation", () => {
     });
   });
 
-  describe("Strict Model Separation (Gemini 3.8 Flash vs Gemini 4 Argon vs Gemini 4 Hydrogen vs Gemini 4 Neon)", () => {
-    test("flash, argon, hydrogen, and neon must never share the same numericId or modelName prefix", () => {
+  describe("Strict Model Separation (Gemini Helium vs Gemini 4 Carbon vs Gemini 4 Hydrogen vs Gemini 4 Neon)", () => {
+    test("helium, carbon, hydrogen, and neon must never share the same numericId or modelName prefix", () => {
       for (const effort of ["low", "medium", "high", "xhigh"]) {
-        const flash = catalog.resolveModel("gemini-3.8-flash", effort);
-        const argon = catalog.resolveModel("gemini-4-argon", effort);
+        const helium = catalog.resolveModel("gemini-helium", effort);
+        const carbon = catalog.resolveModel("gemini-4-carbon", effort);
         const hydrogen = catalog.resolveModel("gemini-4-hydrogen", effort);
         const neon = catalog.resolveModel("gemini-4-neon", effort);
 
-        const ids = [flash.numericId, argon.numericId, hydrogen.numericId, neon.numericId];
+        const ids = [helium.numericId, carbon.numericId, hydrogen.numericId, neon.numericId];
         assert.equal(
           new Set(ids).size,
           ids.length,
           `numericIds must all differ for effort ${effort}: ${ids.join(", ")}`
         );
 
-        assert.ok(flash.modelName?.startsWith("gemini-3.8-flash-"));
-        assert.ok(argon.modelName?.startsWith("gemini-4-argon-"));
+        assert.ok(helium.modelName?.startsWith("gemini-helium-"));
+        assert.ok(carbon.modelName?.startsWith("gemini-4-carbon-"));
         assert.ok(hydrogen.modelName?.startsWith("gemini-4-hydrogen-"));
         assert.ok(neon.modelName?.startsWith("gemini-4-neon-"));
       }
     });
   });
 
-  describe("Claude & GPT-OSS Models Regression", () => {
+  describe("Claude Models Regression", () => {
     test("resolves claude-sonnet-5-5 correctly across tiers", () => {
       assert.deepEqual(catalog.resolveModel("claude-sonnet-5-5", "low"), {
         numericId: 1403,
@@ -236,20 +288,41 @@ describe("ModelCatalog Resolution & Model Isolation", () => {
         modelName: "claude-opus-5-5-high",
       });
     });
+  });
 
-    test("resolves gpt-oss-120b correctly", () => {
-      assert.deepEqual(catalog.resolveModel("gpt-oss-120b"), {
-        numericId: 342,
-        modelName: "gpt-oss-120b-medium",
-      });
+  describe("Catalog Inventory & Retired Models Removal", () => {
+    test("exposes 6 active models and excludes retired models", () => {
+      const ids = catalog.getModels().map((m) => m.id);
+      assert.deepEqual(ids, [
+        "gemini-helium",
+        "gemini-4-carbon",
+        "gemini-4-hydrogen",
+        "gemini-4-neon",
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+      ]);
+
+      assert.equal(ids.includes("gemini-3.8-flash"), false);
+      assert.equal(ids.includes("gemini-4-argon"), false);
+      assert.equal(ids.includes("gpt-oss-120b"), false);
     });
   });
 
   describe("Fallback Behavior", () => {
-    test("falls back to Gemini 3.8 Flash Medium for unknown model ID", () => {
-      const res = catalog.resolveModel("unknown-model-xyz");
-      assert.equal(res.numericId, 1319);
-      assert.equal(res.modelName, "gemini-3.8-flash-medium");
+    test("falls back to Gemini Helium High for unknown and retired model IDs", () => {
+      const resUnknown = catalog.resolveModel("unknown-model-xyz");
+      assert.equal(resUnknown.numericId, 1556);
+      assert.equal(resUnknown.modelName, "gemini-helium-high");
+
+      for (const retired of ["gemini-3.8-flash", "gemini-4-argon", "gpt-oss-120b"]) {
+        const resRetired = catalog.resolveModel(retired);
+        assert.equal(resRetired.numericId, 1556);
+        assert.equal(resRetired.modelName, "gemini-helium-high");
+      }
+
+      const resWithEffort = catalog.resolveModel("gemini-3.8-flash", "low");
+      assert.equal(resWithEffort.numericId, 1558);
+      assert.equal(resWithEffort.modelName, "gemini-helium-low");
     });
   });
 });

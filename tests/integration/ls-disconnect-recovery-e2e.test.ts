@@ -37,7 +37,7 @@ describe("Live Antigravity LS Disconnect & Recovery (E2E)", { skip: !HAS_LS_BINA
     });
 
     const modelDef: any = {
-      id: "antigravity-ls/gemini-3.8-flash",
+      id: "antigravity-ls/gemini-helium",
       api: "antigravity-ls",
       provider: "antigravity-ls",
     };
@@ -139,7 +139,7 @@ describe("Live Antigravity LS Disconnect & Recovery (E2E)", { skip: !HAS_LS_BINA
     });
 
     const modelDef: any = {
-      id: "antigravity-ls/gemini-3.8-flash",
+      id: "antigravity-ls/gemini-helium",
       api: "antigravity-ls",
       provider: "antigravity-ls",
     };

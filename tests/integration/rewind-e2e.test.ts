@@ -40,7 +40,7 @@ describe("Live Antigravity LS Rewind Accuracy & Stability (E2E)", { timeout: 900
     });
 
     const modelDef: any = {
-      id: "antigravity-ls/gemini-4-argon",
+      id: "antigravity-ls/gemini-4-carbon",
       api: "antigravity-ls",
       provider: "antigravity-ls",
     };
@@ -157,7 +157,7 @@ describe("Live Antigravity LS Rewind Accuracy & Stability (E2E)", { timeout: 900
     });
 
     const modelDef: any = {
-      id: "antigravity-ls/gemini-3.8-flash",
+      id: "antigravity-ls/gemini-helium",
       api: "antigravity-ls",
       provider: "antigravity-ls",
     };

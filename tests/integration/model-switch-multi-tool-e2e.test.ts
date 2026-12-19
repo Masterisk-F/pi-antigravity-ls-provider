@@ -12,7 +12,7 @@ import { createStreamSimple } from "../../src/provider-stream.js";
 const HAS_LS_BINARY = fs.existsSync("/opt/Antigravity/resources/bin/language_server");
 
 describe("Model Switch Gemini -> Claude Multi-Tool E2E", { skip: !HAS_LS_BINARY }, () => {
-  it("switches from Gemini 3.8 Flash to Claude Sonnet 5.5 and executes parallel tool calls without hanging", async () => {
+  it("switches from Gemini Helium to Claude Sonnet 5.5 and executes parallel tool calls without hanging", async () => {
     const roundTrip = new RoundTrip();
     const bindingStore = BindingStore.inMemory();
     const modelCatalog = new ModelCatalog();
@@ -56,8 +56,8 @@ describe("Model Switch Gemini -> Claude Multi-Tool E2E", { skip: !HAS_LS_BINARY 
     });
 
     const geminiModel = {
-      id: "gemini-3.8-flash",
-      name: "Gemini 3.8 Flash",
+      id: "gemini-helium",
+      name: "Gemini Helium",
       provider: "antigravity-ls",
       api: "antigravity-ls",
     } as any;
@@ -127,7 +127,7 @@ describe("Model Switch Gemini -> Claude Multi-Tool E2E", { skip: !HAS_LS_BINARY 
     }
 
     try {
-      // ── Turn 1: Gemini 3.8 Flash ──
+      // ── Turn 1: Gemini Helium ──
       const startTime = Date.now();
       const geminiResult = await runAgentTurn(geminiModel);
       assert.strictEqual(geminiResult.stopReason, "stop");

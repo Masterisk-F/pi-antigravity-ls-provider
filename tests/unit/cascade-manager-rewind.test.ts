@@ -77,7 +77,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const turn1 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [{ id: "e1", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     (turn1.cascade as unknown as FakeCascade).stepCount = 2;
@@ -96,7 +96,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
         { id: "e2", role: "assistant" },
         { id: "e3", role: "user" },
       ],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     (turn2.cascade as unknown as FakeCascade).stepCount = 4;
@@ -130,7 +130,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
         { id: "e1", role: "user" },
         { id: "e4", role: "user" }, // New question after rewind
       ],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     assert.strictEqual(reverts.length, 1, "revertToCascadeStep should be called");
@@ -159,7 +159,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const rewoundTurn = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [{ id: "brand-new-root", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     assert.notStrictEqual(rewoundTurn.cascade.cascadeId, "cascade-old", "A fresh cascade must be started");
@@ -176,7 +176,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const turn1 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u1],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     const fakeCascade = turn1.cascade as unknown as FakeCascade;
@@ -242,7 +242,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const rewindTR1 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u1, a1, tr1, { id: "u_new1", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
     assert.strictEqual(reverts.length, 1, "revertToCascadeStep must be called");
     assert.strictEqual(reverts[0].stepIndex, 2, "Must revert to Step 2 (TR1 generic step)");
@@ -256,7 +256,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const rewindA1 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u1, a1, { id: "u_new2", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
     assert.strictEqual(reverts.length, 1);
     assert.strictEqual(reverts[0].stepIndex, 1, "Must revert to Step 1 (A1 plannerResponse step)");
@@ -269,7 +269,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const rewindA2 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u1, a1, tr1, a2, { id: "u_new3", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
     assert.strictEqual(reverts.length, 1);
     assert.strictEqual(reverts[0].stepIndex, 3, "Must revert to Step 3 (A2 plannerResponse step)");
@@ -282,7 +282,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const rewindTR2 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u1, a1, tr1, a2, tr2, { id: "u_new4", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
     assert.strictEqual(reverts.length, 1, "Must detect rewind when A3 is dropped even though TR2 is present");
     assert.strictEqual(reverts[0].stepIndex, 4, "Must revert to Step 4 (TR2 generic step), dropping Step 5");
@@ -299,7 +299,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     const turn0 = await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u0],
-      modelId: 1319,
+      modelId: 1556,
     });
     (turn0.cascade as unknown as FakeCascade).stepCount = 2;
     await manager.recordTurnEnd("s1", "a0", turn0.cascade as any, { branch: [u0], assistantMessage: a0 });
@@ -313,7 +313,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u0, a0, u1],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     (turn0.cascade as unknown as FakeCascade).stepCount = 5;
@@ -330,7 +330,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
     await manager.ensureTurnCascade({
       sessionId: "s1",
       branch: [u0, a0, u1, a1, tr1, { id: "u_new", role: "user" }],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     assert.strictEqual(reverts.length, 1);
@@ -369,7 +369,7 @@ describe("CascadeManager Rewind Accuracy (Unit - D-01)", () => {
         { id: "tr1", role: "toolResult" },
         { id: "u_new", role: "user" },
       ],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     assert.strictEqual(
