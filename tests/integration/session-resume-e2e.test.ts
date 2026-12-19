@@ -19,7 +19,7 @@ describe("Live Antigravity LS Process Restart & Session Resume (E2E)", { skip: !
     try {
       const modelCatalog = new ModelCatalog();
     const modelDef: any = {
-      id: "antigravity-ls/gemini-3.8-flash",
+      id: "antigravity-ls/gemini-helium",
       api: "antigravity-ls",
       provider: "antigravity-ls",
     };

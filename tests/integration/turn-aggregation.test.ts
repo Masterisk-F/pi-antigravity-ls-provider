@@ -40,8 +40,8 @@ describe("Sequential User Messages Integration", { skip: !HAS_LS_BINARY }, () =>
     });
 
     const model = {
-      id: "gemini-3.8-flash",
-      name: "Gemini 3.8 Flash",
+      id: "gemini-helium",
+      name: "Gemini Helium",
       provider: "antigravity-ls",
       api: "antigravity-ls",
     } as any;

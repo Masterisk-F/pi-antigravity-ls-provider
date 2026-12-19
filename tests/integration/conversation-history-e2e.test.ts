@@ -38,8 +38,8 @@ describe("Cross-provider conversation history (E2E)", { skip: !HAS_LS_BINARY }, 
     });
 
     const model = {
-      id: "gemini-3.8-flash",
-      name: "Gemini 3.8 Flash",
+      id: "gemini-helium",
+      name: "Gemini Helium",
       provider: "antigravity-ls",
       api: "antigravity-ls",
     } as any;
@@ -135,7 +135,7 @@ describe("Cross-provider conversation history (E2E)", { skip: !HAS_LS_BINARY }, 
           {
             role: "assistant",
             provider: "antigravity-ls",
-            model: "gemini-3.8-flash",
+            model: "gemini-helium",
             api: "antigravity-ls",
             content: [{ type: "text", text: text1 }],
             usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },

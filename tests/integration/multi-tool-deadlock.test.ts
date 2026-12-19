@@ -174,8 +174,8 @@ describe("Multi-Tool Sequential Dispatch & Deadlock Prevention Integration (D-01
     });
 
     const model = {
-      id: "gemini-3.8-flash",
-      name: "Gemini 3.8 Flash",
+      id: "gemini-helium",
+      name: "Gemini Helium",
       provider: "antigravity-ls",
       api: "antigravity-ls",
     } as any;
@@ -288,7 +288,7 @@ describe("Multi-Tool Sequential Dispatch & Deadlock Prevention Integration (D-01
 
       // D-02: pi never answers the tool, so only the LS abandoning the call can unsettle it.
       stream = streamSimple(
-        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "antigravity-ls", api: "antigravity-ls" } as any,
+        { id: "gemini-helium", name: "Gemini Helium", provider: "antigravity-ls", api: "antigravity-ls" } as any,
         { messages } as any,
         { sessionId }
       );

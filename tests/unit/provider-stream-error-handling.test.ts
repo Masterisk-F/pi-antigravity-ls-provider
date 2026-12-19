@@ -50,7 +50,7 @@ describe("provider-stream Error Handling & Hang Prevention (Unit - D-02, D-04)",
 
     const stream = streamSimple(
       {
-        id: "antigravity-ls/gemini-3.8-flash",
+        id: "antigravity-ls/gemini-helium",
         api: "antigravity-ls" as any,
         provider: "antigravity-ls",
       } as any,
@@ -128,7 +128,7 @@ describe("provider-stream Error Handling & Hang Prevention (Unit - D-02, D-04)",
 
     const stream = streamSimple(
       {
-        id: "antigravity-ls/gemini-3.8-flash",
+        id: "antigravity-ls/gemini-helium",
         api: "antigravity-ls" as any,
         provider: "antigravity-ls",
       } as any,

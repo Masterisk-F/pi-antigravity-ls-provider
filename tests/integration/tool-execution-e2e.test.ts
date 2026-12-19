@@ -10,8 +10,8 @@ import { Cascade } from "antigravity-client";
 
 const HAS_LS_BINARY = fs.existsSync("/opt/Antigravity/resources/bin/language_server");
 
-describe("Tool Execution E2E with gemini-3.8-flash (Integration)", { skip: !HAS_LS_BINARY }, () => {
-  it("executes bash tool via round-trip on gemini-3.8-flash without 3-minute timeout hang", async () => {
+describe("Tool Execution E2E with gemini-helium (Integration)", { skip: !HAS_LS_BINARY }, () => {
+  it("executes bash tool via round-trip on gemini-helium without 3-minute timeout hang", async () => {
     const roundTrip = new RoundTrip();
     const modelCatalog = new ModelCatalog();
 
@@ -69,9 +69,9 @@ describe("Tool Execution E2E with gemini-3.8-flash (Integration)", { skip: !HAS_
         streamError = e;
       });
 
-      // Resolve model: gemini-3.8-flash (default effort: medium -> 1319)
-      const { numericId: modelId, modelName } = modelCatalog.resolveModel("gemini-3.8-flash");
-      assert.strictEqual(modelId, 1319, "gemini-3.8-flash medium must resolve to numericId 1319");
+      // Resolve model: gemini-helium (default effort: high -> 1556)
+      const { numericId: modelId, modelName } = modelCatalog.resolveModel("gemini-helium");
+      assert.strictEqual(modelId, 1556, "gemini-helium high must resolve to numericId 1556");
 
       const cfg = buildCascadeConfig({
         modelId,

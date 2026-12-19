@@ -25,13 +25,13 @@ const EXCLUDED_SECTIONS = [
 describe("CascadeConfig Builder (Declarative Mixin)", () => {
   test("configures declarativeMixinConfig with builtinName sections and IGNORE resolutionPolicy", () => {
     const config = buildCascadeConfig({
-      modelId: 1419,
+      modelId: 1437,
     });
 
     const planner = config.plannerConfig;
     assert.equal(planner.noToolExplanation, true);
     assert.equal(planner.noToolSummary, true);
-    assert.equal(planner.requestedModel.choice.value, 1419);
+    assert.equal(planner.requestedModel.choice.value, 1437);
 
     const mixin = planner.plannerTypeConfig;
     assert.equal(mixin.case, "declarativeMixinConfig");
@@ -62,7 +62,7 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
 
   test("uses the instance-unique MCP server name as the tool provider", () => {
     const config = buildCascadeConfig({
-      modelId: 1419,
+      modelId: 1437,
       mcpServerName: "pi-tools-4321",
     });
 
@@ -72,7 +72,7 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
 
   test("appends conversation_history after builtin sections when provided", () => {
     const config = buildCascadeConfig({
-      modelId: 1419,
+      modelId: 1437,
       conversationHistory: "[User]: codename is ZETA-9\n\n[Assistant]: Noted.",
     });
 
@@ -90,7 +90,7 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
   test("omits the conversation_history section when history is absent or blank", () => {
     for (const conversationHistory of [undefined, "", "   \n\t "]) {
       const config = buildCascadeConfig({
-        modelId: 1419,
+        modelId: 1437,
         conversationHistory,
       });
 
@@ -117,5 +117,25 @@ describe("CascadeConfig Builder (Declarative Mixin)", () => {
 
     assert.equal(config.plannerConfig.requestedModel.choice.value, 1535);
     assert.equal(config.plannerConfig.modelName, "gemini-4-neon-xhigh");
+  });
+
+  test("configures modelId and modelName for Gemini Helium (xhigh)", () => {
+    const config = buildCascadeConfig({
+      modelId: 1559,
+      modelName: "gemini-helium-xhigh",
+    });
+
+    assert.equal(config.plannerConfig.requestedModel.choice.value, 1559);
+    assert.equal(config.plannerConfig.modelName, "gemini-helium-xhigh");
+  });
+
+  test("configures modelId and modelName for Gemini 4 Carbon (high)", () => {
+    const config = buildCascadeConfig({
+      modelId: 1427,
+      modelName: "gemini-4-carbon-high",
+    });
+
+    assert.equal(config.plannerConfig.requestedModel.choice.value, 1427);
+    assert.equal(config.plannerConfig.modelName, "gemini-4-carbon-high");
   });
 });

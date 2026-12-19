@@ -87,8 +87,8 @@ function ctx(overrides: Record<string, any> = {}) {
       { id: "e2", role: "assistant", provider: "antigravity-ls" },
       { id: "e3", role: "user" },
     ],
-    modelId: 1319,
-    modelName: "Gemini 3.8 Flash (Medium)",
+    modelId: 1556,
+    modelName: "Gemini Helium (High)",
     systemPrompt: "pi system prompt",
     mcpServerName: "pi-tools-1",
     ...overrides,
@@ -297,7 +297,7 @@ describe("CascadeManager prior-history handling (Integration)", () => {
     const turn1 = await manager.ensureTurnCascade({
       sessionId: "sess-sys",
       branch: [u1],
-      modelId: 1319,
+      modelId: 1556,
     });
     (turn1.cascade as unknown as FakeCascade).stepCount = 2;
     await manager.recordTurnEnd("sess-sys", "user:1000:1", turn1.cascade as any, {
@@ -315,7 +315,7 @@ describe("CascadeManager prior-history handling (Integration)", () => {
     const turn2 = await manager.ensureTurnCascade({
       sessionId: "sess-sys",
       branch: [u1, a1, sysPatch, u2],
-      modelId: 1319,
+      modelId: 1556,
     });
 
     // Continuation must be normal (same cascade, not rewound or reset)

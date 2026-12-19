@@ -10,8 +10,8 @@ import { RoundTrip } from "../../src/tool-bridge/round-trip.js";
 import { ModelCatalog } from "../../src/models.js";
 
 const MODEL = {
-  id: "gemini-3.8-flash",
-  name: "Gemini 3.8 Flash",
+  id: "gemini-helium",
+  name: "Gemini Helium",
   provider: "antigravity-ls",
   api: "antigravity-ls",
 } as any;

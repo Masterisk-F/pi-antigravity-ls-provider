@@ -2,13 +2,12 @@
  * Model catalog for Antigravity LS Provider.
  *
  * Exposes unified models with effort tiers mapped via thinkingLevelMap:
- * - gemini-3.8-flash (effort: low, medium, high)
- * - gemini-4-argon   (effort: low, medium, high)
+ * - gemini-helium     (effort: low, medium, high, xhigh)
+ * - gemini-4-carbon   (effort: low, medium, high)
  * - gemini-4-hydrogen (effort: low, medium, high, xhigh)
  * - gemini-4-neon     (effort: low, medium, high, xhigh)
  * - claude-sonnet-5-5 (effort: low, medium, high)
  * - claude-opus-5-5   (effort: low, medium, high)
- * - gpt-oss-120b      (single tier)
  */
 
 export type EffortTier = "low" | "medium" | "high" | "xhigh";
@@ -56,32 +55,32 @@ const FOUR_TIER_MAP = {
 
 export const ANTIGRAVITY_LS_MODELS: AntigravityModelDefinition[] = [
   {
-    id: "gemini-3.8-flash",
-    name: "Gemini 3.8 Flash",
+    id: "gemini-helium",
+    name: "Gemini Helium",
     type: "chat",
     reasoning: true,
-    thinkingLevelMap: THREE_TIER_MAP,
+    thinkingLevelMap: FOUR_TIER_MAP,
     input: ["text"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 1000000,
     maxTokens: 64000,
     resolveTier: (effort) => {
-      const e = normalizeEffort(effort);
+      const e = normalizeEffort(effort, "high", true);
       const idMap: Record<EffortTier, number> = {
-        low: 1320,
-        medium: 1319,
-        high: 1318,
-        xhigh: 1318,
+        low: 1558,
+        medium: 1557,
+        high: 1556,
+        xhigh: 1559,
       };
       return {
         numericId: idMap[e],
-        modelName: `gemini-3.8-flash-${e}`,
+        modelName: `gemini-helium-${e}`,
       };
     },
   },
   {
-    id: "gemini-4-argon",
-    name: "Gemini 4 Argon",
+    id: "gemini-4-carbon",
+    name: "Gemini 4 Carbon",
     type: "chat",
     reasoning: true,
     thinkingLevelMap: THREE_TIER_MAP,
@@ -92,14 +91,14 @@ export const ANTIGRAVITY_LS_MODELS: AntigravityModelDefinition[] = [
     resolveTier: (effort) => {
       const e = normalizeEffort(effort);
       const idMap: Record<EffortTier, number> = {
-        low: 1419,
-        medium: 1418,
-        high: 1417,
-        xhigh: 1417,
+        low: 1438,
+        medium: 1437,
+        high: 1427,
+        xhigh: 1427,
       };
       return {
         numericId: idMap[e],
-        modelName: `gemini-4-argon-${e}`,
+        modelName: `gemini-4-carbon-${e}`,
       };
     },
   },
@@ -199,20 +198,6 @@ export const ANTIGRAVITY_LS_MODELS: AntigravityModelDefinition[] = [
       };
     },
   },
-  {
-    id: "gpt-oss-120b",
-    name: "GPT-OSS 120B",
-    type: "chat",
-    reasoning: false,
-    input: ["text"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 131000,
-    maxTokens: 32000,
-    resolveTier: () => ({
-      numericId: 342,
-      modelName: "gpt-oss-120b-medium",
-    }),
-  },
 ];
 
 function normalizeEffort(
@@ -229,16 +214,24 @@ function normalizeEffort(
   return defaultTier;
 }
 
+const MODEL_ALIASES: Record<string, string[]> = {
+  "gemini-helium": ["gemini-4-helium"],
+  "gemini-4-carbon": ["gemini-carbon"],
+};
+
 export class ModelCatalog {
   private modelMap = new Map<string, AntigravityModelDefinition>();
 
   constructor() {
     for (const m of ANTIGRAVITY_LS_MODELS) {
-      this.modelMap.set(m.id, m);
-      this.modelMap.set(`antigravity-ls/${m.id}`, m);
-      // Legacy underscore aliases
-      this.modelMap.set(m.id.replace(/-/g, "_"), m);
-      this.modelMap.set(m.id.replace(/\./g, "_").replace(/-/g, "_"), m);
+      const keys = [m.id, ...(MODEL_ALIASES[m.id] ?? [])];
+      for (const key of keys) {
+        this.modelMap.set(key, m);
+        this.modelMap.set(`antigravity-ls/${key}`, m);
+        // Legacy underscore aliases
+        this.modelMap.set(key.replace(/-/g, "_"), m);
+        this.modelMap.set(key.replace(/\./g, "_").replace(/-/g, "_"), m);
+      }
     }
   }
 
@@ -257,8 +250,8 @@ export class ModelCatalog {
       return found.resolveTier(effort);
     }
 
-    // Default to Gemini 3.8 Flash Medium
-    const fallback = this.modelMap.get("gemini-3.8-flash")!;
+    // Default to Gemini Helium High
+    const fallback = this.modelMap.get("gemini-helium")!;
     return fallback.resolveTier(effort);
   }
 
